@@ -1,0 +1,59 @@
+id: 13556e1d-652c-53e2-a51d-0f4d5eaf2c07
+name: '[ARTEX] AS-REP roasting (no pre-auth)'
+description: |
+  AS-REQ (4768) for an account without Kerberos pre-authentication, requested with weak RC4 (0x17). Alert-only — raises an incident, no isolation.
+severity: High
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1558
+query: |
+  SecurityEvent
+  | where EventID == 4768
+  // column_ifexists keeps the rule valid before any 4768 has populated these columns.
+  | extend PreAuthType = column_ifexists("PreAuthType", "")
+  | extend TicketEncryptionType = column_ifexists("TicketEncryptionType", "")
+  | extend TargetUserName = column_ifexists("TargetUserName", "")
+  // AMA/DCR does not always promote these fields; fall back to parsing the raw EventData XML.
+  | extend _ed = column_ifexists("EventData", "")
+  | extend PreAuthType = iif(isempty(PreAuthType), extract(@'PreAuthType">([^<]+)', 1, _ed), PreAuthType)
+  | extend TicketEncryptionType = iif(isempty(TicketEncryptionType), extract(@'TicketEncryptionType">([^<]+)', 1, _ed), TicketEncryptionType)
+  | extend TargetUserName = iif(isempty(TargetUserName), extract(@'TargetUserName">([^<]+)', 1, _ed), TargetUserName)
+  | where PreAuthType == "0"
+  | where TicketEncryptionType == "0x17"
+  | where TargetUserName !endswith "$"
+  | project TimeGenerated, Account = TargetUserName, Client = IpAddress, Computer, TicketEncryptionType, PreAuthType
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: Account
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: Client
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

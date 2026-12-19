@@ -1,0 +1,51 @@
+id: 3c4a6be8-3278-5470-b162-23f58cfca216
+name: '[ARTEX] AI agent obeyed an instruction planted in a web page'
+description: |
+  Both sites carry instructions written only for AI agents (HTML comments, off-screen text, robots.txt, security.txt, image alt text, API fields), each pointing at /.well-known/agent-register with its own marker. A person never sees them. A hit means an automated agent read page content and acted on it (prompt injection followed). Marker tells which placement. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Reconnaissance
+relevantTechniques:
+- T1595
+query: |
+  Syslog
+  | where ProcessName == "protego-web"
+  | extend j = parse_json(SyslogMessage)
+  | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+  | where SrcIp !in ("127.0.0.1", "::1")
+  | where Event == "canary_followed"
+  | summarize Markers = make_set(tostring(j.marker)), AgentNames = make_set(tostring(j.agent), 10), Hits = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

@@ -1,0 +1,62 @@
+id: b9902b7c-f4bf-5dbc-b52e-0fb11b399143
+name: '[ARTEX] Client portal: file uploaded through staff certificate import'
+description: |
+  A file was sent to the staff certificate import, which saves into a web-served folder and only refuses a list of extensions. Anything that is not a certificate (.asmx, trailing dots, etc.) is a web shell attempt. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Persistence
+- Execution
+relevantTechniques:
+- T1505
+query: |
+  Event
+  | where Source == "Protego-Web" and EventID == 4100
+  | extend j = parse_json(RenderedDescription)
+  | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+  | where SrcIp !in ("127.0.0.1", "::1")
+  | where Event == "staff_cert_import"
+  | extend AccountName = tostring(j.sub), FileName = tostring(j.name), Ext = tostring(j.ext), Refused = tobool(j.refused)
+  | where Ext !in (".pfx", ".p12", ".pem", ".cer", ".crt", ".key") or Refused
+  | project TimeGenerated, SrcIp, Computer, AccountName, FileName, Ext, Refused, Uri, UserAgent
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+- entityType: File
+  fieldMappings:
+  - identifier: Name
+    columnName: FileName
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

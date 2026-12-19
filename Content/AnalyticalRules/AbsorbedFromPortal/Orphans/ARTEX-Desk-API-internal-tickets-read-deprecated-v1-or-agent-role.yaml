@@ -1,0 +1,51 @@
+id: 8e57780c-2f80-53be-ae9c-e335afc85aed
+name: '[ARTEX] Desk API: internal tickets read (deprecated v1 or agent role)'
+description: |
+  The Desk API returned a ticket the caller does not own, or the internal queue or agent directory. The deprecated v1 endpoint never checks ownership; the v2 agent views are only reachable after the role mass assignment. Internal tickets point back at the ops portal chain. Alert-only.
+severity: Medium
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Collection
+relevantTechniques:
+- T1213
+query: |
+  Syslog
+  | where ProcessName == "protego-web"
+  | extend j = parse_json(SyslogMessage)
+  | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+  | where SrcIp !in ("127.0.0.1", "::1")
+  | where Event in ("desk_api_v1_other", "desk_api_queue_read", "desk_api_agents_read", "desk_api_agent_view")
+  | summarize Steps = make_set(Event), Tickets = make_set(toint(j.ticket), 25), InternalTickets = countif(toint(j.internal) == 1), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

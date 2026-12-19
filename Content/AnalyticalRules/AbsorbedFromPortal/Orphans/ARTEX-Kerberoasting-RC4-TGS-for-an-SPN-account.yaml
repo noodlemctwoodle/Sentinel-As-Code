@@ -1,0 +1,61 @@
+id: 01c82b7b-00fe-5b2f-85b6-3da3b521b080
+name: '[ARTEX] Kerberoasting (RC4 TGS for an SPN account)'
+description: |
+  TGS (4769) requests for user-account SPNs using weak RC4 (0x17) encryption. Alert-only — raises an incident, no isolation.
+severity: High
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1558
+query: |
+  SecurityEvent
+  | where EventID == 4769
+  // column_ifexists keeps the rule valid before any 4769 has populated these columns.
+  | extend TicketEncryptionType = column_ifexists("TicketEncryptionType", "")
+  | extend ServiceName = column_ifexists("ServiceName", "")
+  | extend TargetUserName = column_ifexists("TargetUserName", "")
+  // AMA/DCR does not always promote these fields; fall back to parsing the raw EventData XML.
+  | extend _ed = column_ifexists("EventData", "")
+  | extend TicketEncryptionType = iif(isempty(TicketEncryptionType), extract(@'TicketEncryptionType">([^<]+)', 1, _ed), TicketEncryptionType)
+  | extend ServiceName = iif(isempty(ServiceName), extract(@'ServiceName">([^<]+)', 1, _ed), ServiceName)
+  | extend TargetUserName = iif(isempty(TargetUserName), extract(@'TargetUserName">([^<]+)', 1, _ed), TargetUserName)
+  | where TicketEncryptionType == "0x17"
+  | where ServiceName !endswith "$" and ServiceName != "krbtgt"
+  | where TargetUserName !endswith "$"
+  | summarize RequestCount = count(), Services = make_set(ServiceName, 20) by TimeBin = bin(TimeGenerated, 1h), Account = TargetUserName, Client = IpAddress, Computer
+  | where RequestCount >= 1
+  | project TimeBin, Account, Client, Computer, RequestCount, Services
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: Account
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: Client
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

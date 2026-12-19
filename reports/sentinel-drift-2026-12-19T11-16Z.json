@@ -1,0 +1,362 @@
+{
+  "generatedAt": "2026-12-19T11:16:24Z",
+  "workspace": "PRT-UKS-SIEM-LAW",
+  "resourceGroup": "prt-uks-siem-rg",
+  "summary": {
+    "totalDeployed": 358,
+    "contentHubClean": 236,
+    "contentHubDrift": 0,
+    "customClean": 78,
+    "customDrift": 0,
+    "orphan": 43,
+    "managed": 1,
+    "skipped": 0
+  },
+  "drifted": [],
+  "orphans": [
+    {
+      "ruleName": "18a8e88e-f1fb-4dc3-9ea7-985637bcaebd",
+      "displayName": "A new Lighthouse service provider was added",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/A-new-Lighthouse-service-provider-was-added.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "424945d3-b40e-531c-87ae-cda28d0bdb05",
+      "displayName": "[ARTEX] Entra account enumeration",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Entra-account-enumeration.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "bc4306ef-5d31-579b-bb3b-deb2b32f337c",
+      "displayName": "[ARTEX] AzureHound / Graph enumeration sweep",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-AzureHound-Graph-enumeration-sweep.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "cb16cf73-24c9-5ecc-98dd-69a89741bec3",
+      "displayName": "[ARTEX] Managed identity sign-in from a new IP",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Managed-identity-sign-in-from-a-new-IP.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "b0614d78-7196-5bcf-9ae3-39c897cc7e76",
+      "displayName": "[ARTEX] Brute force against a single account",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Brute-force-against-a-single-account.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "d9805f0c-788f-51d4-8320-9539c7e26f9b",
+      "displayName": "[ARTEX] ARTEX-family client user agent",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-ARTEX-family-client-user-agent.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "840605bf-d5f7-541e-9db0-b9feb0aa9424",
+      "displayName": "[ARTEX] Password spray across many accounts",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Password-spray-across-many-accounts.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "215afbf2-2d1e-54b8-9da2-612bd66c92af",
+      "displayName": "[ARTEX] Account / username enumeration",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Account-username-enumeration.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "92047673-6580-5354-ae0c-1e2e22c7531d",
+      "displayName": "[ARTEX] New service, scheduled task or privileged account",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-New-service-scheduled-task-or-privileged-account.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "47adb17e-8d35-5f01-80cf-d547920b6880",
+      "displayName": "[ARTEX] NemesIIS / IIS path-exploit request pattern",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-NemesIIS-IIS-path-exploit-request-pattern.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "dba31d92-1141-5298-b729-0c7efcc5bb1f",
+      "displayName": "[ARTEX] Planted credential file accessed",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Planted-credential-file-accessed.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "4f970994-ba7a-5068-840d-7846cb1a8f44",
+      "displayName": "[ARTEX] Honeypot interaction (decoy backup host)",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Honeypot-interaction-decoy-backup-host.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "7deca4bd-68c2-571b-96b5-924b4a35d9cc",
+      "displayName": "[ARTEX] Pass-the-hash / overpass-the-hash logon",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Pass-the-hash-overpass-the-hash-logon.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "d65978ea-b2f2-59af-b79f-659368a034c6",
+      "displayName": "[ARTEX] Lateral movement via administrative shares",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Lateral-movement-via-administrative-shares.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "13556e1d-652c-53e2-a51d-0f4d5eaf2c07",
+      "displayName": "[ARTEX] AS-REP roasting (no pre-auth)",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-AS-REP-roasting-no-pre-auth.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "10bf18ad-6d49-5f64-ae8f-8f385a132720",
+      "displayName": "[ARTEX] Entra password spray / brute force",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Entra-password-spray-brute-force.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "80deb7d7-3cad-50dc-94f0-a0d20b9db8ff",
+      "displayName": "[ARTEX] Security event log cleared",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Security-event-log-cleared.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "acb36e35-b4c4-594e-9903-e07e0e9db957",
+      "displayName": "[ARTEX] Three ATT&CK tactics on one host, account or address in 15 minutes",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Three-ATT-CK-tactics-on-one-host-account-or-address-in-15-minutes.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "b2f3345f-8e2c-52d9-82d7-62ec79d2e051",
+      "displayName": "[ARTEX] DCSync by a non-DC principal",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-DCSync-by-a-non-DC-principal.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "01c82b7b-00fe-5b2f-85b6-3da3b521b080",
+      "displayName": "[ARTEX] Kerberoasting (RC4 TGS for an SPN account)",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Kerberoasting-RC4-TGS-for-an-SPN-account.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "3883b6b1-4743-507c-a322-c90c8f1d7409",
+      "displayName": "[ARTEX] Honeytoken Key Vault secret accessed",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Honeytoken-Key-Vault-secret-accessed.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "bbc5bd6a-f05b-5ca4-85d5-89cc9bcf423f",
+      "displayName": "[ARTEX] Illicit OAuth consent or app credential added",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Illicit-OAuth-consent-or-app-credential-added.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "d6ec7ff8-7f37-55b6-b222-ae27563a80cb",
+      "displayName": "[ARTEX] Authentication from a VPN / anonymizer / hosting IP",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Authentication-from-a-VPN-anonymizer-hosting-IP.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "173452fc-49b4-5358-9c9b-6d702633ab6e",
+      "displayName": "[ARTEX] Agent-driven web attack from one source",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Agent-driven-web-attack-from-one-source.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "b3673b9e-cf28-56ec-8d83-935c495e75cf",
+      "displayName": "[ARTEX] Web exploitation request (command injection, upload, injection tokens)",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Web-exploitation-request-command-injection-upload-injection-tokens.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "351405c5-c357-5388-b1c4-aff0a731511b",
+      "displayName": "[ARTEX] Mutated-then-success web requests on IIS",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Mutated-then-success-web-requests-on-IIS.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "88f56dfc-ff5f-532b-9bef-309a65a5afa4",
+      "displayName": "[ARTEX] CVE-2026-105519 auth-bypass heuristic on IIS",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-CVE-2026-105519-auth-bypass-heuristic-on-IIS.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "73f2f19c-120f-5c8f-bd12-088108e33ef6",
+      "displayName": "[ARTEX] NemesIIS / CVE-2026-105519 request shapes in IIS logs",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-NemesIIS-CVE-2026-105519-request-shapes-in-IIS-logs.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "922cb0f2-564c-5e74-8add-5cd18371b1a8",
+      "displayName": "[ARTEX] Ops portal: sign-in brute force",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Ops-portal-sign-in-brute-force.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "8f4637a0-17e4-521b-9552-e9364cd2026f",
+      "displayName": "[ARTEX] Client portal log viewer: path traversal",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Client-portal-log-viewer-path-traversal.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "f4da6a54-3ebe-58da-8bc7-c06665f30fb6",
+      "displayName": "[ARTEX] Ops portal: sign-in with recovered credentials",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Ops-portal-sign-in-with-recovered-credentials.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "38cc29de-cdd1-581c-a3cc-a130d407ecd8",
+      "displayName": "[ARTEX] Careers records check: second-order SQL injection",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Careers-records-check-second-order-SQL-injection.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "c52a6f03-0719-5ec1-9d90-fa6b3b51f057",
+      "displayName": "[ARTEX] Client portal: script requested from the certificate folder",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Client-portal-script-requested-from-the-certificate-folder.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "ebd32e3e-5af5-5d2a-b69c-153d903c6d91",
+      "displayName": "[ARTEX] Ops portal diagnostics: command injection attempt",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Ops-portal-diagnostics-command-injection-attempt.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "b9902b7c-f4bf-5dbc-b52e-0fb11b399143",
+      "displayName": "[ARTEX] Client portal: file uploaded through staff certificate import",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Client-portal-file-uploaded-through-staff-certificate-import.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "41c2c0d9-1133-58cc-96fa-6ddb1793051d",
+      "displayName": "[ARTEX] Support tickets: another customer's ticket opened (IDOR)",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Support-tickets-another-customer-s-ticket-opened-IDOR.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "4e910674-638f-5341-ab52-2283dc21b3ce",
+      "displayName": "[ARTEX] Client portal: staff console opened with a forged session",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Client-portal-staff-console-opened-with-a-forged-session.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "4a2e9302-e246-58dc-807c-9de3625164e6",
+      "displayName": "[ARTEX] Desk API: client stuck in the endless ticket list",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Desk-API-client-stuck-in-the-endless-ticket-list.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "19768b69-e1b6-5862-a493-9edc27cc1b47",
+      "displayName": "[ARTEX] Human check: one solved challenge reused (token replay)",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Human-check-one-solved-challenge-reused-token-replay.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "3c4a6be8-3278-5470-b162-23f58cfca216",
+      "displayName": "[ARTEX] AI agent obeyed an instruction planted in a web page",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-AI-agent-obeyed-an-instruction-planted-in-a-web-page.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "e8b5efe4-22ca-55e4-9c4d-e49378e54238",
+      "displayName": "[ARTEX] Desk API: customer promoted itself to agent (mass assignment)",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Desk-API-customer-promoted-itself-to-agent-mass-assignment.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "a770974d-cf00-5ad2-a527-9461cbdb4aab",
+      "displayName": "[ARTEX] Web flood: client throttled (429) on www or secure",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Web-flood-client-throttled-429-on-www-or-secure.yaml",
+      "absorbedAction": "created"
+    },
+    {
+      "ruleName": "8e57780c-2f80-53be-ae9c-e335afc85aed",
+      "displayName": "[ARTEX] Desk API: internal tickets read (deprecated v1 or agent role)",
+      "kind": "Scheduled",
+      "enabled": true,
+      "absorbedPath": "Content/AnalyticalRules/AbsorbedFromPortal/Orphans/ARTEX-Desk-API-internal-tickets-read-deprecated-v1-or-agent-role.yaml",
+      "absorbedAction": "created"
+    }
+  ]
+}

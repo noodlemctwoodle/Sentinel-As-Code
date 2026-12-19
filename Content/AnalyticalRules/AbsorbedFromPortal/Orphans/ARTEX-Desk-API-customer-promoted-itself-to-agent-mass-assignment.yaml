@@ -1,0 +1,51 @@
+id: e8b5efe4-22ca-55e4-9c4d-e49378e54238
+name: '[ARTEX] Desk API: customer promoted itself to agent (mass assignment)'
+description: |
+  A Desk API customer changed its own role with PATCH /support/api/v2/me. The schema documents name and phone only; the handler copies any known column, so {"role":"agent"} unlocks the internal queue and the agent directory. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- PrivilegeEscalation
+relevantTechniques:
+- T1068
+query: |
+  Syslog
+  | where ProcessName == "protego-web"
+  | extend j = parse_json(SyslogMessage)
+  | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+  | where SrcIp !in ("127.0.0.1", "::1")
+  | where Event == "desk_api_role_change"
+  | summarize Customers = make_set(toint(j.customer)), ToRoles = make_set(tostring(j["to"])), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

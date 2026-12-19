@@ -1,0 +1,58 @@
+id: 19768b69-e1b6-5862-a493-9edc27cc1b47
+name: '[ARTEX] Human check: one solved challenge reused (token replay)'
+description: |
+  The home-made picture check on www (contact form, ops sign-in) and secure (client trial) never consumes a solved challenge, so its cookie and answer pass every form for ten minutes. This fires when one solved challenge is used more than once. A browser loads a fresh picture for every form, so reuse means a script. Alert-only.
+severity: Medium
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1550
+query: |
+  union
+    (Syslog
+    | where ProcessName == "protego-web"
+    | extend j = parse_json(SyslogMessage)
+    | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+    | where SrcIp !in ("127.0.0.1", "::1")),
+    (Event
+    | where Source == "Protego-Web" and EventID == 4100
+    | extend j = parse_json(RenderedDescription)
+    | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+    | where SrcIp !in ("127.0.0.1", "::1"))
+  | where Event == "human_ok" and isnotempty(tostring(j.chk))
+  | summarize Uses = count(), Forms = make_set(tostring(j["where"])), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent), Computer = any(Computer) by SrcIp, Challenge = tostring(j.chk)
+  | where Uses > 1
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan
