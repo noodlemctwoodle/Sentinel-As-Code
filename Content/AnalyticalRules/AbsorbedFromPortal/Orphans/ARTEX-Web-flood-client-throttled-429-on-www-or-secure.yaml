@@ -1,0 +1,59 @@
+id: a770974d-cf00-5ad2-a527-9461cbdb4aab
+name: '[ARTEX] Web flood: client throttled (429) on www or secure'
+description: |
+  A client was slowed and then refused with 429 (www nginx limits on the Desk API, decoy API, forms and ops sign-in; secure client portal in-app throttle). Nobody is banned. Twenty or more 429s from one address in the window, or any portal throttle event. Alert-only.
+severity: Low
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Impact
+relevantTechniques:
+- T1499
+query: |
+  union
+    (Syslog
+    | where ProcessName == "nginx_access"
+    | parse SyslogMessage with SrcIp " " * " " * " [" * "] \"" Method " " Uri " " * "\" " Status " " * " \"" * "\" \"" UserAgent "\"" *
+    | where Status == "429"
+    | where SrcIp !in ("127.0.0.1", "::1")
+    | summarize Refused = count(), Paths = make_set(tostring(split(Uri, "?")[0]), 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer
+    | where Refused >= 20),
+    (Event
+    | where Source == "Protego-Web" and EventID == 4100
+    | extend j = parse_json(RenderedDescription)
+    | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+    | where SrcIp !in ("127.0.0.1", "::1")
+    | where Event == "client_throttled"
+    | summarize Refused = count(), Paths = make_set(tostring(j.bucket), 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer)
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

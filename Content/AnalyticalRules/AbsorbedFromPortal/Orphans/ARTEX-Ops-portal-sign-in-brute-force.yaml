@@ -1,0 +1,52 @@
+id: 922cb0f2-564c-5e74-8add-5cd18371b1a8
+name: '[ARTEX] Ops portal: sign-in brute force'
+description: |
+  Repeated failed sign-ins to the hidden ops portal from one address, or an account lockout. The portal also needs a site access code, so guessing alone does not get in. Alert-only.
+severity: Medium
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110
+query: |
+  Syslog
+  | where ProcessName == "protego-web"
+  | extend j = parse_json(SyslogMessage)
+  | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+  | where SrcIp !in ("127.0.0.1", "::1")
+  | where Event in ("ops_login_failed", "ops_login_locked")
+  | summarize Failed = countif(Event == "ops_login_failed"), Locked = countif(Event == "ops_login_locked"), Users = make_set(tostring(j.user), 20), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer
+  | where Failed >= 8 or Locked > 0
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

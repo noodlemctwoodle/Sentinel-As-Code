@@ -1,0 +1,54 @@
+id: 38cc29de-cdd1-581c-a3cc-a130d407ecd8
+name: '[ARTEX] Careers records check: second-order SQL injection'
+description: |
+  The careers assessment page re-uses the stored applicant name in a records query. A name that breaks or rewrites that query is a second-order SQL injection, the first step to the TalentDesk password hashes on the www box. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- InitialAccess
+- CredentialAccess
+relevantTechniques:
+- T1190
+- T1555
+query: |
+  Syslog
+  | where ProcessName == "protego-web"
+  | extend j = parse_json(SyslogMessage)
+  | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+  | where SrcIp !in ("127.0.0.1", "::1")
+  | where Event in ("careers_records_injection", "careers_records_error") or (Event in ("careers_apply", "careers_assessment") and tobool(j.name_suspect))
+  | summarize Events = make_set(Event), Applications = make_set(tostring(j.application)), MaxRows = max(toint(j.rows)), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer
+  | where Events has_any ("careers_records_injection", "careers_records_error")
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

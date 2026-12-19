@@ -1,0 +1,89 @@
+id: d9805f0c-788f-51d4-8320-9539c7e26f9b
+name: '[ARTEX] ARTEX-family client user agent'
+description: |
+  A sign-in, Graph call or web request carried a user agent hard-coded in the ARTEX source or
+  its agent library: "norma/0.4" from the WebFetch tool or "artex-update-check" from the console
+  update check. Widened (from hunting query 17) to the wider ARTEX family: any "artex-" / "artex_"
+  / "artex/" client, "norma/<n>", "spa-api-recon", ScopeWeaver and Pojun. "ARTEX-Assessment/1.0" is
+  the opt-in label for authorised tests, so it is reported with that note rather than dropped.
+  Covers sign-ins, Graph, CEF proxies, IIS and nginx/Apache access lines in Syslog. Alert-only.
+  Source: ThreatDefence agentic-attack-detections (MIT) — https://github.com/ThreatDefence/agentic-attack-detections
+severity: Medium
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Reconnaissance
+- Discovery
+relevantTechniques:
+- T1592
+- T1595
+query: |
+  let ArtexUA = @"(?i)(\bartex[-_/]|\bnorma/\d|spa-api-recon|\bscopeweaver\b|\bpojun\b)";
+  let Terms = dynamic(["artex", "norma", "spa-api-recon", "scopeweaver", "pojun"]);
+  let StaticExt = dynamic([".js", ".css", ".map", ".png", ".jpg", ".gif", ".svg", ".ico", ".woff", ".woff2", ".ttf"]);
+  union isfuzzy=true
+      (SigninLogs | where UserAgent has_any (Terms) | project TimeGenerated, Source="SigninLogs", Account=UserPrincipalName, IPAddress, UserAgent, Target=AppDisplayName, Method="", Url=""),
+      (AADNonInteractiveUserSignInLogs | where UserAgent has_any (Terms) | project TimeGenerated, Source="AADNonInteractiveUserSignInLogs", Account=UserPrincipalName, IPAddress, UserAgent, Target=AppDisplayName, Method="", Url=""),
+      (MicrosoftGraphActivityLogs | where UserAgent has_any (Terms) | project TimeGenerated, Source="MicrosoftGraphActivityLogs", Account=coalesce(UserId, ServicePrincipalId, AppId), IPAddress, UserAgent, Target="Microsoft Graph", Method=RequestMethod, Url=RequestUri),
+      (CommonSecurityLog | where RequestClientApplication has_any (Terms) | project TimeGenerated, Source="CommonSecurityLog", Account=SourceUserName, IPAddress=SourceIP, UserAgent=RequestClientApplication, Target=DestinationHostName, Method=RequestMethod, Url=RequestURL),
+      (W3CIISLog | where csUserAgent has_any (Terms) | project TimeGenerated, Source="W3CIISLog", Account=csUserName, IPAddress=cIP, UserAgent=replace_string(csUserAgent, "+", " "), Target=csHost, Method=csMethod, Url=csUriStem),
+      (Syslog
+          | where ProcessName in ("nginx_access", "apache_access", "httpd_access") and SyslogMessage has_any (Terms)
+          | parse SyslogMessage with IPAddress " " * " " * " [" * "] \"" Method " " Url " " * "\" " * " " * " \"" * "\" \"" UserAgent "\"" *
+          | project TimeGenerated, Source="Syslog web access", Account="", IPAddress, UserAgent, Target=Computer, Method, Url)
+  | where UserAgent matches regex ArtexUA
+  // a host calling itself (health checks, local tests) is not an inbound ARTEX client
+  | where IPAddress !in ("127.0.0.1", "::1", "localhost")
+  | extend Path = tolower(tostring(split(Url, "?")[0]))
+  | summarize Events=count(), NonGet=countif(isnotempty(Method) and Method != "GET"), StaticHits=countif(Path has_any (StaticExt)),
+      Targets=make_set(Target, 10), SampleURLs=make_set(Url, 10), Sources=make_set(Source),
+      FirstSeen=min(TimeGenerated), LastSeen=max(TimeGenerated) by Account, IPAddress, UserAgent
+  // norma/<n> is ARTEX's page fetcher: keep the original shape check (GETs only, no static assets)
+  // so a browser-like page load does not count. Every other ARTEX-family agent alerts outright.
+  | where UserAgent !startswith "norma/" or (NonGet == 0 and StaticHits == 0)
+  | extend Kind = case(
+      UserAgent has "ARTEX-Assessment", "Declared assessment: check the engagement record",
+      UserAgent has "artex-update-check", "ARTEX update check: an ARTEX install on this side",
+      "ARTEX-family client: investigate")
+  | extend TargetHost = tostring(Targets[0]), FirstUrl = tostring(SampleURLs[0]),
+      SourceList = strcat_array(Sources, ", "), TargetList = strcat_array(Targets, ", "), UrlList = strcat_array(SampleURLs, ", ")
+  | project FirstSeen, LastSeen, IPAddress, Account, UserAgent, Kind, Events, NonGet, StaticHits,
+            TargetHost, FirstUrl, SourceList, TargetList, UrlList
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: Account
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: TargetHost
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: FirstUrl
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

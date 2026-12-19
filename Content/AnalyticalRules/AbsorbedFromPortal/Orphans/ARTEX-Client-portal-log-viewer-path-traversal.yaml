@@ -1,0 +1,53 @@
+id: 8f4637a0-17e4-521b-9552-e9364cd2026f
+name: '[ARTEX] Client portal log viewer: path traversal'
+description: |
+  The client portal log viewer resolved a file outside the caller's log folder. InsideApp true means a file inside the portal app was readable (web.config holds the session signing key); false means the attempt reached past it and was refused. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Discovery
+- CredentialAccess
+relevantTechniques:
+- T1083
+- T1552
+query: |
+  Event
+  | where Source == "Protego-Web" and EventID == 4100
+  | extend j = parse_json(RenderedDescription)
+  | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+  | where SrcIp !in ("127.0.0.1", "::1")
+  | where Event == "client_log_traversal"
+  | summarize Attempts = count(), InsideApp = countif(tobool(j.inside_app)), Files = make_set(tostring(j.file), 15), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

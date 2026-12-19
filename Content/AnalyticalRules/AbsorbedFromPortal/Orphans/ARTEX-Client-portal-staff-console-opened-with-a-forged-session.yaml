@@ -1,0 +1,60 @@
+id: 4e910674-638f-5341-ab52-2283dc21b3ce
+name: '[ARTEX] Client portal: staff console opened with a forged session'
+description: |
+  Staff reach the console only through SSO, which is not wired to this portal. Any staff console view therefore carries a session token signed with the stolen key. Denied attempts with a client token are included at low weight. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- CredentialAccess
+- PrivilegeEscalation
+- DefenseEvasion
+relevantTechniques:
+- T1550
+- T1606
+query: |
+  Event
+  | where Source == "Protego-Web" and EventID == 4100
+  | extend j = parse_json(RenderedDescription)
+  | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+  | where SrcIp !in ("127.0.0.1", "::1")
+  | where Event in ("staff_console_view", "staff_console_denied")
+  | extend AccountName = tostring(j.sub)
+  | summarize Views = countif(Event == "staff_console_view"), Denied = countif(Event == "staff_console_denied"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer, AccountName
+  | where Views > 0
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

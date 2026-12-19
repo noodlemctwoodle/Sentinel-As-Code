@@ -1,0 +1,76 @@
+id: acb36e35-b4c4-594e-9903-e07e0e9db957
+name: '[ARTEX] Three ATT&CK tactics on one host, account or address in 15 minutes'
+description: |
+  Alerts from three or more different rules, covering three or more ATT&CK tactics, name the same
+  host, account or IP and all their activity fits in one 15-minute window. A person working by
+  hand rarely moves from first probe to credentials to the next system this fast; an agent does.
+  A framework-agnostic behavioural signal that correlates the range's own alerts. Alert-only.
+  Source: ThreatDefence agentic-attack-detections (MIT) — https://github.com/ThreatDefence/agentic-attack-detections
+severity: Medium
+queryFrequency: PT15M
+queryPeriod: PT4H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+query: |
+  let Window = 15m;
+  let Step = 5m;
+  let MinTactics = 3;
+  let MinRules = 3;
+  SecurityAlert
+  | where AlertName != "[ARTEX] Three ATT&CK tactics on one host, account or address in 15 minutes"
+  | where isnotempty(Tactics) and isnotempty(Entities)
+  | summarize arg_max(TimeGenerated, *) by SystemAlertId
+  | extend FirstActivity = coalesce(StartTime, TimeGenerated)
+  | extend LastActivity = coalesce(EndTime, FirstActivity)
+  | where LastActivity - FirstActivity <= Window
+  | mv-expand Entity = todynamic(Entities)
+  | extend EntityType = tolower(tostring(Entity.Type))
+  | extend EntityName = case(
+      EntityType == "host", tolower(tostring(Entity.HostName)),
+      EntityType == "account", tolower(strcat(tostring(Entity.Name), iff(isnotempty(tostring(Entity.UPNSuffix)), strcat("@", tostring(Entity.UPNSuffix)), ""))),
+      EntityType == "ip", tostring(Entity.Address),
+      "")
+  | where isnotempty(EntityName) and EntityName != "@"
+  | mv-expand Tactic = split(replace_string(Tactics, " ", ""), ",") to typeof(string)
+  | where isnotempty(Tactic) and Tactic != "Unknown"
+  | mv-expand WindowStart = range(bin(FirstActivity, Step) - (Window - Step), bin(FirstActivity, Step), Step) to typeof(datetime)
+  | where LastActivity < WindowStart + Window
+  | summarize TacticsSeen = make_set(Tactic), Rules = dcount(AlertName), Alerts = make_set(AlertName, 20), Products = make_set(ProductName, 10),
+              FirstActivity = min(FirstActivity), LastActivity = max(LastActivity), NewestAlert = max(TimeGenerated)
+      by EntityType, EntityName, WindowStart
+  | extend TacticCount = array_length(TacticsSeen)
+  | where TacticCount >= MinTactics and Rules >= MinRules
+  | where NewestAlert > ago(20m)
+  | summarize arg_max(TacticCount, *) by EntityType, EntityName
+  | extend HostName = iff(EntityType == "host", EntityName, ""), AccountName = iff(EntityType == "account", EntityName, ""), IPAddress = iff(EntityType == "ip", EntityName, "")
+  | project EntityType, EntityName, TacticCount, TacticsSeen, Rules, Alerts, Products, FirstActivity, LastActivity, NewestAlert, HostName, AccountName, IPAddress
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: HostName
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

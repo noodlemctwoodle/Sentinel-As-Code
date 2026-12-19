@@ -1,0 +1,133 @@
+id: 173452fc-49b4-5358-9c9b-6d702633ab6e
+name: '[ARTEX] Agent-driven web attack from one source'
+description: |
+  One client address showing three or more independent signs of an automated, agent-driven web
+  attack inside six hours (two are enough when one is web-login brute force), on any web server (IIS, App Service, Application Gateway, or nginx /
+  Apache access logs sent to Syslog). The signals are: several scripted tool families from the
+  same address (an agent's curl, ffuf, Python and headless browser all leave through one egress),
+  a known attack-tool user agent, content discovery (many distinct paths, mostly 404s), web-login
+  brute force (repeated failed POSTs to an auth path), and sequential enumeration (walking
+  /logs/001, /logs/002 and so on). Any one of these alone is ordinary internet noise; three together,
+  or login brute force alongside one other, is an operator running an agent. Promoted from hunting queries 18 and 23 and tuned against a real
+  overnight ARTEX engagement (it scored 5 of 5; no internet scanner reached 3). List your own
+  scanner egress addresses in ApprovedScanners. Alert-only: raises an incident, no isolation.
+severity: High
+queryFrequency: PT1H
+queryPeriod: PT6H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Reconnaissance
+- CredentialAccess
+- InitialAccess
+relevantTechniques:
+- T1110
+- T1190
+- T1595
+query: |
+  let ApprovedScanners = dynamic([]);   // your own scanner / pentest egress addresses
+  let WebLogs = union isfuzzy=true
+      (W3CIISLog
+          | where Computer startswith ""
+          | project TimeGenerated, Host = Computer, ClientIP = cIP, Method = csMethod, Path = csUriStem,
+              Status = toint(scStatus), UserAgent = replace_string(csUserAgent, "+", " ")),
+      (AppServiceHTTPLogs
+          | project TimeGenerated, Host = CsHost, ClientIP = CIp, Method = CsMethod, Path = CsUriStem,
+              Status = toint(ScStatus), UserAgent),
+      (AGWAccessLogs
+          | project TimeGenerated, Host, ClientIP = ClientIp, Method = HttpMethod,
+              Path = tostring(split(RequestUri, "?")[0]), Status = toint(HttpStatus), UserAgent),
+      (Syslog
+          | where Computer startswith ""
+          | where ProcessName in ("nginx_access", "apache_access", "httpd_access")
+          // combined log format: ip - user [time] "METHOD /path HTTP/x" status bytes "referer" "ua"
+          | parse SyslogMessage with ClientIP " " * " " * " [" * "] \"" Method " " RawPath " " * "\" " StatusText " " * " \"" * "\" \"" UserAgent "\"" *
+          | project TimeGenerated, Host = Computer, ClientIP, Method, Path = tostring(split(RawPath, "?")[0]),
+              Status = toint(StatusText), UserAgent);
+  let Base = WebLogs
+      | where isnotempty(ClientIP) and ClientIP !in (ApprovedScanners)
+      | extend NumStem = extract(@"^(.*/)(\d{1,6})/?$", 1, Path), Num = toint(extract(@"/(\d{1,6})/?$", 1, Path));
+  let Sequential = Base
+      | where isnotempty(NumStem)
+      | summarize Nums = dcount(Num), MinN = min(Num), MaxN = max(Num) by ClientIP, NumStem
+      | where Nums >= 8 and MaxN - MinN <= Nums * 2
+      | summarize SeqSeries = count(), SeqExample = take_any(NumStem) by ClientIP;
+  Base
+  | extend Family = case(
+        UserAgent has "HeadlessChrome", "headless-chrome",
+        UserAgent matches regex @"(?i)^curl/", "curl",
+        UserAgent matches regex @"(?i)python-requests|python-urllib|python-httpx|aiohttp", "python",
+        UserAgent has "Go-http-client", "go",
+        UserAgent has "Fuzz Faster U Fool", "ffuf",
+        UserAgent matches regex @"(?i)gobuster|feroxbuster|dirbuster|wfuzz|dirsearch", "dirbuster",
+        UserAgent matches regex @"(?i)sqlmap", "sqlmap",
+        UserAgent matches regex @"(?i)nuclei|projectdiscovery", "nuclei",
+        UserAgent matches regex @"(?i)^wget/", "wget",
+        UserAgent matches regex @"(?i)playwright", "playwright",
+        UserAgent matches regex @"(?i)zap/|owasp", "zap",
+        UserAgent matches regex @"(?i)\bartex|\bnorma/|spa-api-recon", "artex",
+        "")
+  | extend IsAuthPost = Method == "POST" and Path matches regex @"(?i)(login|logon|signin|sign-in|/auth|token|session)"
+  | summarize
+      Requests = count(),
+      DistinctPaths = dcount(Path),
+      NotFound = countif(Status == 404),
+      Families = make_set_if(Family, isnotempty(Family)),
+      AuthPosts = countif(IsAuthPost),
+      AuthFails = countif(IsAuthPost and (Status in (401, 403) or Status >= 500)),
+      Hosts = make_set(Host, 10),
+      SampleUserAgents = make_set(UserAgent, 10),
+      SamplePaths = make_set(Path, 20),
+      StartTime = min(TimeGenerated), EndTime = max(TimeGenerated)
+      by ClientIP
+  | join kind=leftouter Sequential on ClientIP
+  | extend ToolFamilies = array_length(Families)
+  | extend
+      SigMultiTool  = ToolFamilies >= 2,
+      SigToolUA     = Families has_any ("ffuf", "dirbuster", "sqlmap", "nuclei", "zap", "artex", "headless-chrome", "playwright"),
+      SigDiscovery  = DistinctPaths >= 60 and NotFound * 1.0 / Requests >= 0.4,
+      SigAuthBrute  = AuthPosts >= 15 and AuthFails * 1.0 / AuthPosts >= 0.5,
+      SigSequential = coalesce(SeqSeries, 0) > 0
+  | extend Score = toint(SigMultiTool) + toint(SigToolUA) + toint(SigDiscovery) + toint(SigAuthBrute) + toint(SigSequential)
+  // Three signals, or two when one is failed web logins: a curl-only agent brute-forcing a login
+  // while it walks numbered paths scores 2, and it is the login failures that set it apart from
+  // an operator testing their own site.
+  | where Score >= 3 or (Score >= 2 and SigAuthBrute)
+  | extend Signals = strcat_delim(",",
+      iif(SigMultiTool, "multi-tool", ""), iif(SigToolUA, "attack-tool-ua", ""),
+      iif(SigDiscovery, "content-discovery", ""), iif(SigAuthBrute, "login-brute-force", ""),
+      iif(SigSequential, strcat("sequential-enum:", SeqExample), ""))
+  | extend TargetHost = tostring(Hosts[0])
+  | extend FamilyList = strcat_array(Families, ", "), UserAgentList = strcat_array(SampleUserAgents, " | "),
+      PathList = strcat_array(SamplePaths, ", "), HostList = strcat_array(Hosts, ", ")
+  | project StartTime, EndTime, ClientIP, TargetHost, Score, Signals, Requests, DistinctPaths, AuthPosts, AuthFails,
+            FamilyList, UserAgentList, PathList, HostList
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ClientIP
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: TargetHost
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: P1D
+    matchingMethod: Selected
+    groupByEntities:
+    - IP
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

@@ -1,0 +1,58 @@
+id: ebd32e3e-5af5-5d2a-b69c-153d903c6d91
+name: '[ARTEX] Ops portal diagnostics: command injection attempt'
+description: |
+  The ops portal diagnostics form got a host value with shell syntax: rejected characters, or $( ) and ${ } that slip past the filter and run as www-data. Successful runs are blind, so look for copies into the exports folder. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Execution
+- InitialAccess
+relevantTechniques:
+- T1059
+- T1190
+query: |
+  Syslog
+  | where ProcessName == "protego-web"
+  | extend j = parse_json(SyslogMessage)
+  | extend Event = tostring(j.event), SrcIp = tostring(j.src), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+  | where SrcIp !in ("127.0.0.1", "::1")
+  | where Event in ("ops_diag_injection", "ops_diag_rejected")
+  | extend AccountName = tostring(j.user)
+  | summarize Injections = countif(Event == "ops_diag_injection"), Rejected = countif(Event == "ops_diag_rejected"), Samples = make_set(tostring(j.host), 10), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer, AccountName
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan
