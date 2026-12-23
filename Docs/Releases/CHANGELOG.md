@@ -199,6 +199,25 @@ label (now retired); the wave → CalVer mapping is in [Versioning](Versioning.m
   suite fails a rule that does not. **For forks:** check any rule
   you converted from `category` and `mitreTechniques`; see
   [Tactics and techniques](../Content/Defender-Custom-Detections.md#tactics-and-techniques).
+- **The ransomware file extension detection checks the extension, and no
+  longer isolates on its own** - `Endpoint/RansomwareFileExtensionActivity.yaml`
+  read each file's extension but never filtered on it, so it fired whenever
+  one process created or renamed more than five files in an hour. On a
+  Windows estate the Azure guest agent's log collection
+  (`collectguestlogs.exe`) and PowerShell's `__PSScriptPolicyTest_` files
+  tripped it every hour on every host, and each alert isolated the device,
+  collected an investigation package, ran an antivirus scan and started an
+  automated investigation. The query now counts only files whose extension
+  is one of 35 that ransomware families append, and keeps the five-file
+  threshold and the `C:\Windows\Temp` exclusion. Over 30 days of a lab
+  tenant's `DeviceFileEvents` it returned no rows, where the old query
+  matched four in one hour. The rule is now alert only: a fixed extension
+  list misses new families and can match a legitimate application, so it
+  should not contain a device by itself. The four actions stay in the file
+  as a commented-out block for anyone who wants them back after tuning.
+  **For forks:** the next deploy removes the actions from the rule in your
+  tenant, because the deployer sends an empty set when a rule names none;
+  uncomment the block before deploying to keep them.
 - **A classic table fixture stream ends when its posts fail** -
   `Tools/ClassicToDcr/Rehearsal/New-ClassicTableFixture.ps1 -Stream
   -BatchCount` counted only the batches that were accepted, so a stream

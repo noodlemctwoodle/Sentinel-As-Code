@@ -3,11 +3,20 @@ displayName: Ransomware file extension activity detected
 status: enabled
 queryCondition:
   queryText: |
-
+    // Extensions that ransomware families append to the files they encrypt.
+    // A file must end in one of these to count towards the threshold.
+    let RansomExt = dynamic([
+        "locked", "encrypted", "crypted", "crypt", "lockbit", "ryk", "conti",
+        "rox", "mallox", "akira", "basta", "royal", "hive", "clop", "cl0p",
+        "ragnar", "phobos", "wncry", "wnry", "wncryt", "cerber", "locky",
+        "zepto", "dharma", "djvu", "medusa", "rhysida", "8base", "blacksuit",
+        "babuk", "lockfile", "avoslocker", "noescape", "qilin", "blackbyte"
+    ]);
     DeviceFileEvents
     | where Timestamp > ago(1h)
     | where ActionType in ("FileCreated", "FileRenamed")
-    | extend FileExtension = extract(@"\.([^.]+)$", 1, FileName)
+    | extend FileExtension = tolower(extract(@"\.([^.\\]+)$", 1, FileName))
+    | where FileExtension in (RansomExt)
     | where FolderPath !startswith "C:\\Windows\\Temp"
     | summarize (Timestamp, ReportId) = arg_max(Timestamp, ReportId),
         FileCount = count(), FileList = make_set(FileName, 10)
@@ -28,14 +37,16 @@ detectionAction:
     description: |
       Multiple files with known ransomware extensions were created or renamed
       on an endpoint. This pattern is consistent with active ransomware encryption.
-      Immediate containment is critical to prevent lateral spread.
+      Immediate containment is critical to prevent lateral spread. This rule does
+      not isolate the device itself; contain it manually once the activity is
+      confirmed.
     severity: high
     tactics:
       - tactic: Impact
         techniques:
           - technique: T1486
     recommendedActions: |
-      1. Verify the device is isolated and confirm no lateral movement occurred.
+      1. Confirm the activity, isolate the device and check for lateral movement.
       2. Identify the initiating process and check if it is a known ransomware binary.
       3. Review the initiating process SHA1 hash against threat intelligence feeds.
       4. Check for ransom notes in affected directories.
@@ -44,13 +55,20 @@ detectionAction:
     entityMappings:
       hosts:
         - deviceIdColumn: DeviceId
-  automatedActions:
-    isolateDevices:
-      - deviceIdColumn: DeviceId
-        isolationType: full
-    collectInvestigationPackages:
-      - deviceIdColumn: DeviceId
-    runAntivirusScans:
-      - deviceIdColumn: DeviceId
-    initiateInvestigations:
-      - deviceIdColumn: DeviceId
+  # Alert only by design. The rule matches a fixed list of file extensions,
+  # which a new or renamed ransomware family will not use and a legitimate
+  # application occasionally can, so it should not contain a device on its
+  # own. To have Defender act as well, tune the rule against your estate
+  # first, then uncomment the block below. The deploy service principal needs
+  # the matching action permission; see the Automated actions section of
+  # Docs/Content/Defender-Custom-Detections.md.
+  # automatedActions:
+  #   isolateDevices:
+  #     - deviceIdColumn: DeviceId
+  #       isolationType: full
+  #   collectInvestigationPackages:
+  #     - deviceIdColumn: DeviceId
+  #   runAntivirusScans:
+  #     - deviceIdColumn: DeviceId
+  #   initiateInvestigations:
+  #     - deviceIdColumn: DeviceId
