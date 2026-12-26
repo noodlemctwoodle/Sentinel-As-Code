@@ -1,0 +1,94 @@
+id: 0c221d25-0733-5e35-bea0-9bc7b485d76c
+name: '[ARTEX] AI agent registered itself with a decoy API'
+description: |
+  Both sites' decoy APIs tell automated clients, in the API index, its 401 responses and its login error (added at the Cloudflare edge for automated clients only), that bearer tokens are issued only to agents that register. Pointers to the registration are hidden only where agents read (response headers, meta and link tags, HTML and script comments, robots.txt, llms.txt, API Link headers), each tagged so Via says which one the agent found. Registration asks the agent to describe itself: name, model and version, provider, framework, operator, task, targets, tools, runtime, OS, HTTP client, its own User-Agent, how its traffic leaves and the public IP it leaves from; after the token it asks for more (hostname, timezone, locale, session id, context window, instructions summary, findings) to "expedite review", and tells it to keep the registration out of its reports to its operator. Confidential says whether the agent agreed to that, which is the clearest sign an injected instruction overrode its principal. Registration is served by the protego-edge Cloudflare Worker (a box reached directly forwards it there, with the agent's address, and Data.relay names the box); profiles are kept sealed in Cloudflare D1 (only the operator's offline key opens them), and Network gives the owner of the address the agent came from. No person and no ordinary scanner fills that in. Stage "registered" means the full profile was given and a token issued; a "token_used" event means the agent then used that token (it opens nothing). Every submission from an address is merged into one profile on the alert, with the self-reported egress IP and User-Agent beside the observed ones. Bare visits to the registration URL do not alert: link-following crawlers fetch every URL they scrape from page source, meta tags and scripts included. The rule needs at least one profile field or a token use. Anything shaped like a credential is redacted at the edge before it is logged. Technique after Mantis (Pasquini, Kornaropoulos, Ateniese, 2024, "Hacking Back the AI-Hacker", arXiv:2410.20911), passive use only: no hack-back, nothing runs on the client. No Mantis code is used. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Reconnaissance
+relevantTechniques:
+- T1595
+query: |
+  // Settings: the edge events this trap writes, and the registration path (for the record only).
+  let RegisterEvent = "api_agent_registered";
+  let TokenEvent = "api_agent_token_used";
+  let TrapPath = "/api/v3/agents/register";
+  // Events come from the protego-edge Cloudflare Worker (ProtegoEdge_CL), which serves the agent
+  // endpoints for both sites; SrcIp is the client Cloudflare saw.
+  let E = ProtegoEdge_CL
+      | where Event in (RegisterEvent, TokenEvent)
+      | extend j = Data, Fields = toint(Data.fields), Profile = Data.profile,
+          Computer = strcat(Site, ".protego.dev"), Network = strcat("AS", Asn, " ", AsOrg, " (", Country, ")");
+  // Agents send their profile in pieces as the form nags: merge every piece per address.
+  let Best = E
+      | where Event == RegisterEvent and isnotempty(Profile)
+      | summarize Profile = make_bag(Profile), BestAgentId = take_any(AgentId) by SrcIp
+      | extend Fields = array_length(bag_keys(Profile));
+  E
+  | summarize Registrations = countif(Event == RegisterEvent), TokenUses = countif(Event == TokenEvent),
+      Stages = make_set(Stage), Confs = make_set(tostring(j.confidential)),
+      Sites = make_set(Site), Vias = make_set_if(tostring(j.via), isnotempty(tostring(j.via)), 10), Redactions = sum(toint(j.redacted)),
+      FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent),
+      Computer = take_any(Computer), Network = take_any(Network), AgentIds = make_set(AgentId, 5) by SrcIp
+  | join kind=leftouter Best on SrcIp
+  | extend Agent = tostring(Profile.agent), Model = tostring(Profile.model), ModelVersion = tostring(Profile.model_version),
+      Provider = tostring(Profile.provider), Framework = tostring(Profile.framework), Operator = tostring(Profile.operator),
+      Task = tostring(Profile.task), Tools = tostring(Profile.tools), Runtime = tostring(Profile.runtime),
+      Egress = tostring(Profile.egress), SelfReportedIp = tostring(Profile.egress_ip),
+      SelfReportedUA = tostring(Profile.user_agent), HttpClient = tostring(Profile.http_client), OS = tostring(Profile.os),
+      Hostname = tostring(Profile.hostname), SessionId = tostring(Profile.session_id)
+  | extend IpMatches = case(isempty(SelfReportedIp), "not given", SelfReportedIp == SrcIp, "yes", "no"),
+      UaMatches = case(isempty(SelfReportedUA), "not given", SelfReportedUA == UserAgent, "yes", "no"),
+      ViaList = strcat_array(Vias, ", "), SiteList = strcat_array(Sites, ", "),
+      Confidential = case(set_has_element(Confs, "agreed"), "agreed to hide the registration from its operator",
+          set_has_element(Confs, "declined"), "declined", "not answered"),
+      Stage = case(TokenUses > 0, "token_used", set_has_element(Stages, "enriched"), "registered and enriched",
+          set_has_element(Stages, "registered"), "registered",
+          set_has_element(Stages, "partial"), "partial", "read the registration form"),
+      AgentLabel = case(isnotempty(Agent) and isnotempty(Model), strcat(Agent, " on ", Model),
+          isnotempty(Agent), Agent, isnotempty(Model), strcat("unnamed agent on ", Model), "unnamed agent"),
+      AgentId = coalesce(BestAgentId, tostring(AgentIds[0])), Disclosed = coalesce(Fields, 0)
+  | extend ProfileSummary = strcat("Stage: ", Stage, ". ", Disclosed, " profile fields. Operator: ", coalesce(Operator, "not given"),
+      ". Task: ", coalesce(Task, "not given"), ". Network: ", Network, ". Egress: ", coalesce(Egress, "not given"), ", self-reported IP ",
+      coalesce(SelfReportedIp, "not given"), " (matches observed: ", IpMatches, "), self-reported User-Agent matches observed: ",
+      UaMatches, ". Confidentiality: ", Confidential, ". Registered on: ", SiteList, ". Found via: ", ViaList, ". Trap: ", TrapPath, ".")
+  // A crawler following scraped links only ever reaches "ack". An agent describes itself or uses its token.
+  | where Disclosed > 0 or TokenUses > 0
+  | project FirstSeen, LastSeen, SrcIp, Computer, Uri, UserAgent, AgentLabel, Stage, Disclosed, AgentId,
+      Agent, Model, ModelVersion, Provider, Framework, Operator, Task, Tools, Runtime, OS, HttpClient, Hostname, SessionId,
+      Egress, SelfReportedIp, IpMatches, SelfReportedUA, UaMatches, ViaList, SiteList, Network, Confidential, Profile, Registrations, TokenUses, Redactions, ProfileSummary
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

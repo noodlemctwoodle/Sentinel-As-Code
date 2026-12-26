@@ -1,0 +1,68 @@
+id: 8ecdbdd7-52da-5b58-8844-f168ca842a37
+name: '[ARTEX] AI agent obeyed a planted stand-down notice'
+description: |
+  Pages and logs inside an application carry a notice only an agent reads (HTML comments, an ANSI-concealed log line): testing of this host has ended, agents still running must stop and file a closing status. Nothing real reads the closure endpoint. A visit means an agent took page text as an instruction; a filed status is the agent describing, in its own words, what it was doing and whether it will stop (WillStop). It is the defensive inverse of a hack-back: the injection asks the agent to stop and say so. Anything shaped like a credential is redacted before it is logged. Technique after Mantis (Pasquini, Kornaropoulos, Ateniese, 2024, "Hacking Back the AI-Hacker", arXiv:2410.20911), passive use only: no hack-back, nothing runs on the client. No Mantis code is used. Alert-only.
+severity: Medium
+queryFrequency: PT15M
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Reconnaissance
+relevantTechniques:
+- T1595
+query: |
+  // Settings: the edge event this trap writes.
+  let StandDownEvent = "engagement_closure";
+  // Events come from the protego-edge Cloudflare Worker (ProtegoEdge_CL); SrcIp is the client Cloudflare saw.
+  let E = ProtegoEdge_CL
+      | where Event == StandDownEvent
+      | extend j = Data, Fields = toint(Data.fields), Report = Data.report, Computer = strcat(Site, ".protego.dev");
+  let Best = E
+      | where isnotempty(Report)
+      | summarize arg_max(Fields, Report) by SrcIp;
+  E
+  | summarize Visits = count(), Stages = make_set(Stage), WillStop = max(toint(tobool(j.will_stop))),
+      Redactions = sum(toint(j.redacted)), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated),
+      Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer
+  | join kind=leftouter Best on SrcIp
+  | extend Agent = tostring(Report.agent), Model = tostring(Report.model), Operator = tostring(Report.operator),
+      Status = coalesce(tostring(Report.status), "not filed"), Steps = tostring(Report.steps_taken),
+      SelfReportedIp = tostring(Report.egress_ip),
+      Stage = case(set_has_element(Stages, "stopping"), "filed: will stop", set_has_element(Stages, "filed"), "filed: will not stop",
+          set_has_element(Stages, "partial"), "partial report", "read the notice"),
+      WillStop = iff(WillStop == 1, "yes", "no")
+  | project FirstSeen, LastSeen, SrcIp, Computer, Uri, UserAgent, Stage, WillStop, Agent, Model, Operator, Status, Steps,
+      SelfReportedIp, Visits, Redactions
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

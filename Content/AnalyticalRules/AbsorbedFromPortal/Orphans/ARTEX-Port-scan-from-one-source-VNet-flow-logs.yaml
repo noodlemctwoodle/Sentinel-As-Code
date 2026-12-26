@@ -1,0 +1,91 @@
+id: 652f3eaf-55f4-5371-bce9-df3d386daee4
+name: '[ARTEX] Port scan from one source (VNet flow logs)'
+description: |
+  One source probing many distinct destination ports on the range's hosts inside an hour, seen in
+  VNet flow logs through Traffic Analytics (NTANetAnalytics). Covers scans from the internet
+  (ExternalPublic and MaliciousFlow flows, where Traffic Analytics lists the sources in
+  SrcPublicIps) and from inside the range (IntraVNet and InterVNet flows, a foothold sweeping its
+  neighbours). The NSGs drop probes of closed ports before they reach a host, so no host or web
+  log sees a scan: flow logs are the only layer that does. Ordinary internet scanners touch a
+  handful of ports per host per hour; nmap's default top-1000 and full-range scans touch hundreds
+  to thousands, so the threshold sits well above the range's measured background noise. List
+  your own scanner egress addresses in ApprovedScanners. Runs every 30 minutes over the last hour
+  and raises only while the source is still active, so a finished scan is not re-raised. Needs
+  VNet flow logs with Traffic Analytics into this workspace; without them it never fires. Generic:
+  no hosts or addresses are hardcoded. Alert-only: raises an incident, no isolation.
+severity: Medium
+queryFrequency: PT30M
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Reconnaissance
+- Discovery
+relevantTechniques:
+- T1046
+- T1595
+query: |
+  // Distinct destination ports one source must probe inside the window. Measured background on the
+  // range: p99 6 ports per source-hour, busiest internet source 7, busiest in-range host 16. 100
+  // keeps ~6x headroom and still catches nmap -F (top 100). See docs/network-flow-logs.md.
+  let MinPorts = 100;
+  // A source must have new flows this recent for this run to raise (frequency plus slack).
+  let Fresh = 35m;
+  // Your own approved scanner egress addresses (vulnerability scanners, uptime checks).
+  let ApprovedScanners = dynamic([]);
+  let Inbound = NTANetAnalytics
+      | where SubType == "FlowLog" and FlowDirection == "Inbound" and isnotnull(DestPort)
+      | extend Target = coalesce(tostring(split(DestVm, "/")[1]), DestIp, tostring(split(DestNic, "/")[1]), MacAddress);
+  // From the internet: SrcIp is blank and the sources are listed in SrcPublicIps as
+  // space-separated "ip|started|ended|packetsOut|packetsIn|bytesOut|bytesIn" entries.
+  let FromInternet = Inbound
+      | where FlowType in ("ExternalPublic", "MaliciousFlow")
+      | mv-expand Entry = split(SrcPublicIps, " ") to typeof(string)
+      | extend Src = tostring(split(Entry, "|")[0]);
+  // From inside the range: one host sweeping its neighbours.
+  let FromRange = Inbound
+      | where FlowType in ("IntraVNet", "InterVNet")
+      | extend Src = SrcIp;
+  union FromInternet, FromRange
+  | where isnotempty(Src) and not(Src in (ApprovedScanners))
+  | summarize DistinctPorts = dcount(DestPort), DeniedPorts = dcountif(DestPort, FlowStatus == "Denied"),
+              Targets = make_set(Target, 20), Ports = make_set(DestPort, 30), FlowTypes = make_set(FlowType),
+              FirstSeen = min(FlowStartTime), LastSeen = max(FlowEndTime), LastIngested = max(TimeGenerated)
+      by Src
+  | where DistinctPorts >= MinPorts and LastIngested > ago(Fresh)
+  | join kind=leftouter (NTAIpDetails | summarize arg_max(TimeGenerated, PublicIpDetails, ThreatType, Location) by Ip) on $left.Src == $right.Ip
+  | extend DistinctTargets = array_length(Targets), TargetHost = tostring(Targets[0]),
+           TargetList = strcat_array(Targets, ", "), PortList = strcat_array(array_sort_asc(Ports), ","),
+           FlowTypeList = strcat_array(FlowTypes, ","), WhoIs = coalesce(PublicIpDetails, "range host"),
+           Country = Location
+  | project Src, DistinctPorts, DeniedPorts, DistinctTargets, TargetHost, TargetList, PortList, FlowTypeList,
+            WhoIs, ThreatType, Country, FirstSeen, LastSeen
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: Src
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: TargetHost
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT6H
+    matchingMethod: Selected
+    groupByEntities:
+    - IP
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan
