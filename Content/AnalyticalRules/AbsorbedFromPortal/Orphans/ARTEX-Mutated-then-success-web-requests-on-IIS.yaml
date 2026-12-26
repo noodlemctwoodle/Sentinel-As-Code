@@ -1,0 +1,58 @@
+id: 351405c5-c357-5388-b1c4-aff0a731511b
+name: '[ARTEX] Mutated-then-success web requests on IIS'
+description: |
+  Machine-speed request mutation then a success against an IIS site: the same client hammering one path
+  with many distinct query strings, mostly errors, seconds apart, then a 2xx — the agent found the
+  variant that works (FBI: "higher-speed decisions, rapid modification of failed requests").
+  POST-body-only mutation is not visible in these logs. Alert-only — raises an incident, no isolation.
+severity: High
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- InitialAccess
+relevantTechniques:
+- T1190
+query: |
+  let Window = 5m;
+  W3CIISLog
+  | where Computer startswith ""
+  | extend Query = iif(csUriQuery == "-", "", csUriQuery), Status = toint(scStatus)
+  | where isnotempty(Query)
+  | summarize Requests = count(), Variants = dcount(Query),
+      Failures = countif(Status >= 400), Successes = countif(Status between (200 .. 299)),
+      Statuses = make_set(Status), Start = min(TimeGenerated), TimeGenerated = max(TimeGenerated),
+      SampleQueries = make_set(substring(Query, 0, 200), 15), UserAgents = make_set(csUserAgent, 5)
+      by cIP, Computer, csUriStem, WindowStart = bin(TimeGenerated, Window)
+  | where Variants >= 10 and Failures >= 8
+  | extend SecondsPerRequest = round(todouble(datetime_diff("second", TimeGenerated, Start)) / Requests, 2)
+  | where SecondsPerRequest <= 3.0
+  | extend FailedThenSucceeded = Successes > 0
+  | order by FailedThenSucceeded desc, Variants desc
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: cIP
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

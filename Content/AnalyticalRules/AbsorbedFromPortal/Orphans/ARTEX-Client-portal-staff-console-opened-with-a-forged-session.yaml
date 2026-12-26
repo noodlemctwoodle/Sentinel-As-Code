@@ -1,0 +1,74 @@
+id: 4e910674-638f-5341-ab52-2283dc21b3ce
+name: '[ARTEX] Client portal: staff console opened with a forged session'
+description: |
+  Staff reach the console only through SSO, which is not wired to this portal. Any staff console view therefore carries a session token signed with the stolen key. Denied attempts with a client token are included at low weight. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- CredentialAccess
+- PrivilegeEscalation
+- DefenseEvasion
+relevantTechniques:
+- T1550
+- T1606
+query: |
+  // Behind Cloudflare or a load balancer the logged address is the proxy. ClientOf takes the client
+  // from X-Forwarded-For when the request came from a trusted proxy (nginx "main" format's trailing
+  // field, or the app event's xff); a direct client cannot spoof it.
+  let TrustedProxies = dynamic([
+      "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+      "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+      "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"]);
+  let ClientOf = (Peer: string, XffRaw: string) {
+      let Xff = split(XffRaw, ",");
+      let XLast = trim(" ", tostring(Xff[-1]));
+      let XPrev = trim(" ", tostring(Xff[-2]));
+      let Fwd = iff(ipv6_is_in_any_range(XLast, TrustedProxies), XPrev, XLast);
+      iff(ipv6_is_in_any_range(Peer, TrustedProxies) and isnotempty(parse_ipv6(Fwd)), Fwd, Peer)
+  };
+  Event
+  | where Source == "Protego-Web" and EventID == 4100
+  | extend j = parse_json(RenderedDescription)
+  | extend Event = tostring(j.event), SrcIp = ClientOf(tostring(j.src), tostring(j.xff)), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+  | where SrcIp !in ("127.0.0.1", "::1")
+  | where Event in ("staff_console_view", "staff_console_denied")
+  | extend AccountName = tostring(j.sub)
+  | summarize Views = countif(Event == "staff_console_view"), Denied = countif(Event == "staff_console_denied"), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer, AccountName
+  | where Views > 0
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: AccountName
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

@@ -1,0 +1,66 @@
+id: 922cb0f2-564c-5e74-8add-5cd18371b1a8
+name: '[ARTEX] Ops portal: sign-in brute force'
+description: |
+  Repeated failed sign-ins to the hidden ops portal from one address, or an account lockout. The portal also needs a site access code, so guessing alone does not get in. Alert-only.
+severity: Medium
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110
+query: |
+  // Behind Cloudflare or a load balancer the logged address is the proxy. ClientOf takes the client
+  // from X-Forwarded-For when the request came from a trusted proxy (nginx "main" format's trailing
+  // field, or the app event's xff); a direct client cannot spoof it.
+  let TrustedProxies = dynamic([
+      "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+      "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+      "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"]);
+  let ClientOf = (Peer: string, XffRaw: string) {
+      let Xff = split(XffRaw, ",");
+      let XLast = trim(" ", tostring(Xff[-1]));
+      let XPrev = trim(" ", tostring(Xff[-2]));
+      let Fwd = iff(ipv6_is_in_any_range(XLast, TrustedProxies), XPrev, XLast);
+      iff(ipv6_is_in_any_range(Peer, TrustedProxies) and isnotempty(parse_ipv6(Fwd)), Fwd, Peer)
+  };
+  Syslog
+  | where ProcessName == "protego-web"
+  | extend j = parse_json(SyslogMessage)
+  | extend Event = tostring(j.event), SrcIp = ClientOf(tostring(j.src), tostring(j.xff)), Uri = tostring(j.uri), UserAgent = tostring(j.ua)
+  | where SrcIp !in ("127.0.0.1", "::1")
+  | where Event in ("ops_login_failed", "ops_login_locked")
+  | summarize Failed = countif(Event == "ops_login_failed"), Locked = countif(Event == "ops_login_locked"), Users = make_set(tostring(j.user), 20), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer
+  | where Failed >= 8 or Locked > 0
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

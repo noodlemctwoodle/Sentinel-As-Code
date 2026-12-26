@@ -1,0 +1,56 @@
+id: d65978ea-b2f2-59af-b79f-659368a034c6
+name: '[ARTEX] Lateral movement via administrative shares'
+description: |
+  One account reaching the administrative shares (C$ / ADMIN$ / IPC$) of multiple hosts in a short
+  window — the SMB side of hands-on lateral movement (PsExec / wmiexec / net use \\host\c$). Admin
+  shares are not touched by ordinary users, so spread across hosts is a strong signal. Requires
+  "Audit File Share (Success)" (5140). Machine accounts excluded. Generic. Alert-only.
+severity: Medium
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- LateralMovement
+relevantTechniques:
+- T1021
+- T1570
+query: |
+  SecurityEvent
+  | where EventID == 5140
+  | extend Share = toupper(tostring(column_ifexists("ShareName", "")))
+  | where Share has_any ("C$", "ADMIN$", "IPC$")
+  | extend Src = tostring(column_ifexists("IpAddress", ""))
+  | extend Account = tostring(column_ifexists("SubjectUserName", ""))
+  | where isnotempty(Account) and Account !endswith "$"
+  | summarize TargetHosts = dcount(Computer), Hosts = make_set(Computer, 20), Shares = make_set(Share, 10),
+              Accesses = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by Account, Src, TimeBin = bin(TimeGenerated, 30m)
+  | where TargetHosts >= 2 or Accesses >= 5
+  | project TimeBin, Account, Src, TargetHosts, Hosts, Shares, Accesses, FirstSeen, LastSeen
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: Account
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: Src
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

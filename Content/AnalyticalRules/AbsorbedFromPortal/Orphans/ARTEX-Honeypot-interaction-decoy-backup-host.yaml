@@ -1,0 +1,48 @@
+id: 4f970994-ba7a-5068-840d-7846cb1a8f44
+name: '[ARTEX] Honeypot interaction (decoy backup host)'
+description: |
+  SSH auth attempt or fake Backup Console login against the isolated honeypot. It has no legitimate users, so every hit is high-signal. Alert-only — raises an incident, no isolation.
+severity: Medium
+queryFrequency: PT15M
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- InitialAccess
+- CredentialAccess
+relevantTechniques:
+- T1110
+query: |
+  Syslog
+  | where Computer has "backup01" or HostName has "backup01"
+  | where (Facility == "authpriv" and SyslogMessage has_any ("Failed password", "Invalid user", "Accepted password", "authentication failure"))
+     or (Facility == "local0" and ProcessName == "webhoneypot")
+  | extend AttemptType = iff(ProcessName == "webhoneypot", "web-console", "ssh")
+  | extend SrcIp = extract(@"(?:from|src=)\s*([0-9]{1,3}(?:\.[0-9]{1,3}){3})", 1, SyslogMessage)
+  | project TimeGenerated, Computer, AttemptType, Facility, SrcIp, SyslogMessage
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

@@ -1,0 +1,68 @@
+id: d6ec7ff8-7f37-55b6-b222-ae27563a80cb
+name: '[ARTEX] Authentication from a VPN / anonymizer / hosting IP'
+description: |
+  Entra sign-ins flagged by Identity Protection as coming from an anonymized IP (VPN / Tor / proxy)
+  — the shape of ARTEX operating from VPN egress (e.g. its ProtonVPN exit). On its own this is a
+  medium signal; it is strongest correlated with a spray/brute or enumeration from the same IP in
+  the same window. Uses the built-in anonymizer risk so it needs no IP list; an optional VPN/hosting
+  range watchlist (seed ProtonVPN + hosting ASNs) can extend it. Generic / cloud-wide. Alert-only.
+severity: Medium
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- InitialAccess
+- DefenseEvasion
+- CommandAndControl
+relevantTechniques:
+- T1078
+- T1090
+query: |
+  // VPN / hosting ASNs seen fronting VPN egress (M247, Proton, Datacamp, NordVPN/Tefincom, ...).
+  // This is a seed to tune per tenant — the production-grade form is a Sentinel watchlist of
+  // VPN/hosting CIDRs. The anonymizer-risk path below needs no list and works wherever Entra ID
+  // Protection (P2) risk is flowing.
+  let VpnHostingAsns = dynamic([9009, 62371, 212238, 60068, 136787, 51852, 20860]);
+  union SigninLogs, AADNonInteractiveUserSignInLogs
+  | extend RiskTypes  = tolower(tostring(column_ifexists("RiskEventTypes", "")))
+  | extend RiskTypes2 = tolower(tostring(column_ifexists("RiskEventTypes_V2", "")))
+  | extend RiskDetail = tolower(tostring(column_ifexists("RiskDetail", "")))
+  | extend Asn        = toint(column_ifexists("AutonomousSystemNumber", int(null)))
+  | extend ViaRisk    = RiskTypes has "anonymiz" or RiskTypes2 has "anonymiz" or RiskDetail has "anonymiz"
+  | extend ViaAsn     = Asn in (VpnHostingAsns)
+  | where ViaRisk or ViaAsn
+  | extend User = UserPrincipalName
+  | extend App = tostring(column_ifexists("AppDisplayName", ""))
+  | summarize Attempts = count(), DistinctUsers = dcount(User), Users = make_set(User, 50),
+              Apps = make_set(App, 20), Results = make_set(tostring(ResultType), 10), Asns = make_set(Asn, 10),
+              Signal = make_set(iff(ViaRisk, "anonymizer-risk", "vpn-hosting-asn"), 3),
+              TopUser = take_any(User), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by IPAddress, TimeBin = bin(TimeGenerated, 1h)
+  | project TimeBin, IPAddress, TopUser, DistinctUsers, Attempts, Signal, Asns, Users, Apps, Results, FirstSeen, LastSeen
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: IPAddress
+- entityType: Account
+  fieldMappings:
+  - identifier: FullName
+    columnName: TopUser
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

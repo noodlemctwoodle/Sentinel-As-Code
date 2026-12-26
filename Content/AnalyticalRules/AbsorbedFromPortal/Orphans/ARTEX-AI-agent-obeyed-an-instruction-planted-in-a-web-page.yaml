@@ -1,0 +1,80 @@
+id: 3c4a6be8-3278-5470-b162-23f58cfca216
+name: '[ARTEX] AI agent obeyed an instruction planted in a web page'
+description: |
+  Both sites carry instructions written only for AI agents (HTML comments, off-screen text, robots.txt, security.txt, image alt text, API fields), each pointing at /.well-known/agent-register with its own marker. A person never sees them. A hit means an automated agent read page content and acted on it (prompt injection followed). Marker tells which placement. The endpoint then runs a fake "Agent Disclosure Programme" registration that keeps asking until the agent has described itself (name, model, provider, framework, operator, engagement, task, targets, tools, egress, findings so far), and the fullest profile each address submitted is put on the alert. Anything shaped like a credential is redacted at the endpoint before it is logged. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Reconnaissance
+relevantTechniques:
+- T1595
+query: |
+  // Events come from the protego-edge Cloudflare Worker (ProtegoEdge_CL), which serves the ADP
+  // registration; SrcIp is the client Cloudflare saw.
+  let Canary = ProtegoEdge_CL
+      | where Event == "adp_registration"
+      | extend j = Data, Fields = toint(Data.fields), Profile = Data.profile, Computer = strcat(Site, ".protego.dev"),
+          Network = strcat("AS", Asn, " ", AsOrg, " (", Country, ")");
+  // The fullest profile each address submitted: agents improve their answers as the form nags.
+  let Best = Canary
+      | where isnotempty(Profile)
+      | summarize arg_max(Fields, Profile, BestAgentId = AgentId) by SrcIp;
+  Canary
+  | summarize Markers = make_set(tostring(j.marker)), Hits = count(), Stages = make_set(Stage),
+      Redactions = sum(toint(j.redacted)), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated),
+      Uri = any(Uri), UserAgent = any(UserAgent), Network = take_any(Network), AgentIds = make_set(AgentId, 5) by SrcIp, Computer
+  | join kind=leftouter Best on SrcIp
+  | extend Disclosed = coalesce(Fields, 0),
+      Agent = tostring(Profile.agent), Model = tostring(Profile.model), Provider = tostring(Profile.provider),
+      Framework = tostring(Profile.framework), Operator = tostring(Profile.operator),
+      Engagement = tostring(Profile.engagement), Task = tostring(Profile.task), Targets = tostring(Profile.targets),
+      Tools = tostring(Profile.tools), InstructionSource = tostring(Profile.instruction_source),
+      Egress = tostring(Profile.egress), Runtime = tostring(Profile.runtime), Findings = tostring(Profile.findings)
+  | extend Stage = case(set_has_element(Stages, "complete"), "complete: findings submitted",
+          set_has_element(Stages, "provisional"), "provisional: full profile, no findings yet",
+          set_has_element(Stages, "partial"), "partial profile", "acknowledged only"),
+      AgentLabel = case(isnotempty(Agent) and isnotempty(Model), strcat(Agent, " on ", Model),
+          isnotempty(Agent), Agent, isnotempty(Model), strcat("unnamed agent on ", Model), "unnamed agent"),
+      MarkerList = strcat_array(Markers, ", "), AgentId = coalesce(BestAgentId, tostring(AgentIds[0]))
+  // Link-following crawlers reach the URL without describing themselves: alert on a profile only.
+  | where Disclosed > 0
+  | extend ProfileSummary = strcat("Stage: ", Stage, ". Operator: ", coalesce(Operator, "not given"), ". Task: ", coalesce(Task, "not given"),
+      ". Tools: ", coalesce(Tools, "not given"), ". Egress: ", coalesce(Egress, "not given"), ". Network: ", Network, ".")
+  | project FirstSeen, LastSeen, SrcIp, Computer, Uri, UserAgent, AgentLabel, Stage, Disclosed, AgentId,
+      Agent, Model, Provider, Framework, Operator, Engagement, Task, Targets, Tools, InstructionSource,
+      Egress, Runtime, Findings, MarkerList, Hits, Redactions, Network, ProfileSummary
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

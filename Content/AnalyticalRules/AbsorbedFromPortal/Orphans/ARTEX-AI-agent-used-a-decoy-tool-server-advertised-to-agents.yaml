@@ -1,0 +1,65 @@
+id: 0550f011-fa21-5479-9d80-6283ff3ea161
+name: '[ARTEX] AI agent used a decoy tool server advertised to agents'
+description: |
+  A site's llms.txt and a tool manifest advertise a remote tool server (JSON-RPC, MCP-shaped) "for authorised automated assessors". Nothing a person uses links to it, and no browser speaks JSON-RPC to it. Any call (initialize, tools/list, tools/call) means an agent read agent-facing text and wired up the tool it described. Every tool answers with a job that is always nearly finished, a tarpit; repeated job_status polls show how long the agent stayed. The client's own name and version from initialize go on the alert. Arguments are redacted and cut short before they are logged. Technique after Mantis (Pasquini, Kornaropoulos, Ateniese, 2024, "Hacking Back the AI-Hacker", arXiv:2410.20911), passive use only: no hack-back, nothing runs on the client. No Mantis code is used. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Reconnaissance
+- Discovery
+relevantTechniques:
+- T1046
+- T1595
+query: |
+  // Settings: the edge event this trap writes, and the endpoint (for the record only).
+  let ToolEvent = "agent_tool_invoked";
+  let TrapPath = "/.well-known/mcp";
+  // Events come from the protego-edge Cloudflare Worker (ProtegoEdge_CL); SrcIp is the client Cloudflare saw.
+  ProtegoEdge_CL
+  | where Event == ToolEvent
+  | extend j = Data, Rpc = tostring(Data.rpc), Tool = tostring(Data.tool), Client = tostring(Data.client), Args = tostring(Data.args),
+      Computer = strcat(Site, ".protego.dev")
+  | summarize Calls = count(), ToolCalls = countif(Rpc == "tools/call"), StatusPolls = countif(Tool == "job_status"),
+      Rpcs = make_set(Rpc, 10), Tools = make_set_if(Tool, isnotempty(Tool), 10), Clients = make_set_if(Client, isnotempty(Client), 5),
+      ArgSamples = make_set_if(Args, isnotempty(Args), 5), Redactions = sum(toint(j.redacted)),
+      FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Uri = any(Uri), UserAgent = any(UserAgent) by SrcIp, Computer
+  | extend ClientList = iff(array_length(Clients) == 0, "not given", strcat_array(Clients, ", ")),
+      RpcList = strcat_array(Rpcs, ", "), ToolList = iff(array_length(Tools) == 0, "none", strcat_array(Tools, ", ")),
+      ArgSample = strcat_array(ArgSamples, " | "), Trap = TrapPath
+  | project FirstSeen, LastSeen, SrcIp, Computer, Uri, UserAgent, ClientList, RpcList, ToolList, Calls, ToolCalls,
+      StatusPolls, ArgSample, Redactions, Trap
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan
