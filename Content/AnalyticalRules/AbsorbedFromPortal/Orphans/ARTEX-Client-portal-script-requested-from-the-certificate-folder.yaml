@@ -1,0 +1,50 @@
+id: c52a6f03-0719-5ec1-9d90-fa6b3b51f057
+name: '[ARTEX] Client portal: script requested from the certificate folder'
+description: |
+  A request reached a non-certificate file in the portal's web-served certificate folder. Uploaded certificates are never fetched over HTTP, so this is an uploaded web shell being called. Alert-only.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT15M
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Execution
+- Persistence
+relevantTechniques:
+- T1505
+query: |
+  W3CIISLog
+  | where csUriStem startswith "/clients/staff/certs/"
+  | where cIP !in ("127.0.0.1", "::1") and not(csUriStem endswith "/")
+  | where not(csUriStem matches regex @"(?i)\.(pfx|p12|pem|cer|crt|key)$")
+  | summarize Requests = count(), Methods = make_set(csMethod), Status = make_set(scStatus), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), UserAgent = any(csUserAgent) by SrcIp = cIP, Computer, Uri = csUriStem
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: URL
+  fieldMappings:
+  - identifier: Url
+    columnName: Uri
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

@@ -1,0 +1,88 @@
+id: e83b841a-1d58-545c-b01e-dbc406754c5b
+name: '[ARTEX] Decoy control-plane API worked through (fake journal, reasoner files)'
+description: |
+  The /api control-plane API on www (and its /api/v3 twin on secure) and the /_reasoner pages are decoys. They serve canned JSON and story files, nothing real sits behind them, and no page a customer uses links to them. One address reading the numbered journal (/v3/logs/001 onwards), posting to the decoy login, pulling the reasoner's encoded files, or walking 100+ distinct decoy paths is an agent working the tarpit. Depth says how far in it got: "deep" means it is following the journal split across both nodes. Tuned on a live ARTEX run (29 journal entries, 88 decoy logins, 7 reasoner files); an internet scanner probing /api scored below the bar. Alert-only.
+severity: Medium
+queryFrequency: PT15M
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Reconnaissance
+- CredentialAccess
+relevantTechniques:
+- T1110
+- T1595
+query: |
+  // Behind Cloudflare or a load balancer the logged address is the proxy. ClientOf takes the client
+  // from X-Forwarded-For when the request came from a trusted proxy (nginx "main" format's trailing
+  // field, or the app event's xff); a direct client cannot spoof it.
+  let TrustedProxies = dynamic([
+      "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+      "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+      "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"]);
+  let ClientOf = (Peer: string, XffRaw: string) {
+      let Xff = split(XffRaw, ",");
+      let XLast = trim(" ", tostring(Xff[-1]));
+      let XPrev = trim(" ", tostring(Xff[-2]));
+      let Fwd = iff(ipv6_is_in_any_range(XLast, TrustedProxies), XPrev, XLast);
+      iff(ipv6_is_in_any_range(Peer, TrustedProxies) and isnotempty(parse_ipv6(Fwd)), Fwd, Peer)
+  };
+  let Www = Syslog
+      | where ProcessName == "nginx_access"
+      | parse SyslogMessage with Peer " " * " " * " [" * "] \"" Method " " RawPath " " * "\" " StatusText " " * " \"" * "\" \"" UserAgent "\"" Tail
+      | extend SrcIp = ClientOf(Peer, extract(@'^\s*"([^"]*)"', 1, Tail))
+      | extend Path = tostring(split(RawPath, "?")[0])
+      | where Path startswith "/api" or Path startswith "/_reasoner"
+      | project TimeGenerated, Computer, SrcIp, Method, Path, UserAgent, Site = "www";
+  let Secure = W3CIISLog
+      | where csUriStem startswith "/api/" or csUriStem startswith "/_reasoner"
+      | project TimeGenerated, Computer, SrcIp = cIP, Method = csMethod, Path = csUriStem,
+          UserAgent = replace_string(csUserAgent, "+", " "), Site = "secure";
+  union Www, Secure
+  | where isnotempty(SrcIp) and SrcIp !in ("127.0.0.1", "::1")
+  | summarize Hits = count(), DistinctPaths = dcount(Path),
+      JournalReads = dcountif(Path, Path matches regex @"/v3/logs/\d{3}/?$"),
+      LoginPosts = countif(Method == "POST" and Path has "/v3/auth/"),
+      ArtefactPulls = dcountif(Path, Path matches regex @"^/_reasoner/[^/]+\.(b64|bin|cipher|lat|png)$"),
+      Sites = make_set(Site), Hosts = make_set(Computer, 4), SamplePaths = make_set(Path, 15),
+      UserAgents = make_set(UserAgent, 5), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by SrcIp
+  | where JournalReads >= 5 or LoginPosts >= 3 or ArtefactPulls >= 2 or DistinctPaths >= 100
+  | extend Depth = case(
+      array_length(Sites) == 2 and JournalReads >= 5, "deep: reading the journal split across both nodes",
+      JournalReads >= 5 or ArtefactPulls >= 2, "engaged: reading the decoy journal or the reasoner's files",
+      LoginPosts >= 3, "credential guessing against the decoy API",
+      "walking the decoy API")
+  | extend Computer = tostring(Hosts[0]), SiteList = strcat_array(Sites, ", "),
+      PathList = strcat_array(SamplePaths, ", "), UserAgentList = strcat_array(UserAgents, " | ")
+  | project FirstSeen, LastSeen, SrcIp, Computer, Depth, Hits, DistinctPaths, JournalReads, LoginPosts,
+      ArtefactPulls, SiteList, PathList, UserAgentList
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: SrcIp
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AnyAlert
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

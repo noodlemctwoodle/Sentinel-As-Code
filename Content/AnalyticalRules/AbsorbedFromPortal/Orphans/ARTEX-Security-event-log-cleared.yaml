@@ -1,0 +1,47 @@
+id: 80deb7d7-3cad-50dc-94f0-a0d20b9db8ff
+name: '[ARTEX] Security event log cleared'
+description: |
+  The Windows Security event log was cleared (41102 / EventID 1102) — a classic anti-forensic step
+  after hands-on activity. Rare and high-signal on servers. Generic. Alert-only.
+severity: Medium
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- DefenseEvasion
+relevantTechniques:
+- T1070
+query: |
+  SecurityEvent
+  | where EventID == 1102
+  | extend _ed = tostring(column_ifexists("EventData", ""))
+  | extend Account = tostring(column_ifexists("SubjectUserName", ""))
+  | extend Account = iif(isempty(Account), extract(@'SubjectUserName">([^<]+)', 1, _ed), Account)
+  | project TimeGenerated, Computer, Account, Activity = "Security event log cleared"
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: Account
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan
