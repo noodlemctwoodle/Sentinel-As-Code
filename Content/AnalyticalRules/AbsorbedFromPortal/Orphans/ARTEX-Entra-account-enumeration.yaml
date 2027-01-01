@@ -1,0 +1,55 @@
+id: 424945d3-b40e-531c-87ae-cda28d0bdb05
+name: '[ARTEX] Entra account enumeration'
+description: |
+  Directory enumeration against Entra ID: a burst of "user does not exist" sign-in results (50034)
+  across many distinct names from one source, and/or a caller issuing many Graph GET /users lookups
+  that 404 across distinct targets. ARTEX enumerates valid identities before spraying. Generic /
+  cloud-wide. Alert-only.
+severity: Medium
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Discovery
+- Reconnaissance
+relevantTechniques:
+- T1087
+- T1589
+query: |
+  let signinEnum = union SigninLogs, AADNonInteractiveUserSignInLogs
+      | where ResultType == "50034"
+      | summarize DistinctMissing = dcount(UserPrincipalName), Names = make_set(UserPrincipalName, 50),
+                  FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Kind = "entra-signin-50034"
+          by Src = IPAddress, TimeBin = bin(TimeGenerated, 15m);
+  let graphEnum = MicrosoftGraphActivityLogs
+      | where RequestMethod == "GET" and tostring(RequestUri) has "/users" and ResponseStatusCode == 404
+      | extend Src = tostring(column_ifexists("IPAddress", ""))
+      | summarize DistinctMissing = dcount(tostring(RequestUri)), Names = make_set(tostring(RequestUri), 50),
+                  FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), Kind = "graph-users-404"
+          by Src, TimeBin = bin(TimeGenerated, 15m);
+  union signinEnum, graphEnum
+  | where DistinctMissing >= 10
+  | project TimeBin, Src, Kind, DistinctMissing, Names, FirstSeen, LastSeen
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: Src
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

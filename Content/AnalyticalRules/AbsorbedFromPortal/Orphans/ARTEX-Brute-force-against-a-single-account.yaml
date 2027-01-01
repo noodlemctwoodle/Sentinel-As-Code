@@ -1,0 +1,67 @@
+id: b0614d78-7196-5bcf-9ae3-39c897cc7e76
+name: '[ARTEX] Brute force against a single account'
+description: |
+  Many bad-password logon failures against ONE account in a short window — classic credential
+  brute force. ARTEX is often very noisy at authentication, hammering a single account with a
+  password list. Keys on the bad-password reason (not lockout/expiry) across 4625 (interactive/
+  network), 4771 (Kerberos pre-auth) and 4776 (NTLM) so it generalises to any environment.
+  Alert-only — raises an incident, no isolation.
+severity: Medium
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1110
+query: |
+  // Bad-password failures only: 4625 SubStatus 0xC000006A, 4771 failure 0x18, 4776 status 0xC000006A.
+  SecurityEvent
+  | where EventID in (4625, 4771, 4776)
+  | extend SubStatus = tolower(tostring(column_ifexists("SubStatus", "")))
+  | extend Status    = tolower(tostring(column_ifexists("Status", "")))
+  | extend Wks       = tostring(column_ifexists("Workstation", ""))
+  | extend Ip        = tostring(column_ifexists("IpAddress", ""))
+  | extend WksName   = tostring(column_ifexists("WorkstationName", ""))
+  | where (EventID == 4625 and SubStatus == "0xc000006a")
+       or (EventID == 4771 and Status == "0x18")
+       or (EventID == 4776 and Status == "0xc000006a")
+  | where TargetUserName !endswith "$" and isnotempty(TargetUserName)
+  | extend Src = coalesce(iff(Ip in ("", "-", "::1", "127.0.0.1"), "", Ip), WksName, Wks)
+  | summarize Failures = count(), Sources = dcount(Src), SrcSet = make_set(Src, 10),
+              Computer = any(Computer), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by Account = TargetUserName, TimeBin = bin(TimeGenerated, 15m)
+  | where Failures >= 15
+  | extend Client = tostring(SrcSet[0])
+  | project TimeBin, Account, Client, Computer, Failures, Sources, SrcSet, FirstSeen, LastSeen
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: Account
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: Client
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

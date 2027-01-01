@@ -1,0 +1,164 @@
+id: 173452fc-49b4-5358-9c9b-6d702633ab6e
+name: '[ARTEX] Agent-driven web attack from one source'
+description: |
+  One client address showing three or more independent signs of an automated, agent-driven web
+  attack inside six hours (two are enough when one is web-login brute force), on any web server (IIS, App Service, Application Gateway, or nginx /
+  Apache access logs sent to Syslog). The signals are: several scripted tool families from the
+  same address (an agent's curl, ffuf, Python and headless browser all leave through one egress),
+  a known attack-tool user agent, content discovery (many distinct paths, mostly 404s), web-login
+  brute force (repeated failed POSTs to an auth path), and sequential enumeration (walking
+  /logs/001, /logs/002 and so on). Any one of these alone is ordinary internet noise; three together,
+  or login brute force alongside one other, is an operator running an agent. Promoted from hunting queries 18 and 23 and tuned against a real
+  overnight ARTEX engagement (it scored 5 of 5; no internet scanner reached 3). List your own
+  scanner egress addresses in ApprovedScanners. Behind a CDN or load balancer the client comes from a
+  trailing X-Forwarded-For field (nginx's "main" log format); without one, scripted traffic through a
+  CDN edge is treated as one actor per user agent. Runs every 15 minutes and alerts only while the
+  source is still active (seen in the last 30 minutes), so a finished attack is not re-raised for
+  the rest of the six-hour window. Alert-only: raises an incident, no isolation.
+severity: High
+queryFrequency: PT15M
+queryPeriod: PT6H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Reconnaissance
+- CredentialAccess
+- InitialAccess
+relevantTechniques:
+- T1110
+- T1190
+- T1595
+query: |
+  let ApprovedScanners = dynamic([]);   // your own scanner / pentest egress addresses
+  // A site behind a CDN or load balancer logs the proxy, not the attacker. Requests from
+  // TrustedProxies take the client from a trailing X-Forwarded-For field when the access log carries
+  // one (nginx's standard "main" format appends it); a direct client cannot spoof it. Through a CDN
+  // edge with no forwarded field, scripted traffic is grouped by CDN and user agent so one attacker
+  // spread over hundreds of edge addresses is still one actor. CdnRanges are Cloudflare's published
+  // edges: add your own CDN or load balancer ranges.
+  let CdnRanges = dynamic([
+      "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+      "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32"]);
+  let TrustedProxies = array_concat(CdnRanges, dynamic(["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"]));
+  let WebLogs = union isfuzzy=true
+      (W3CIISLog
+          | where Computer startswith ""
+          | project TimeGenerated, Host = Computer, Peer = cIP, ClientIP = cIP, Method = csMethod, Path = csUriStem,
+              Status = toint(scStatus), UserAgent = replace_string(csUserAgent, "+", " ")),
+      (AppServiceHTTPLogs
+          | project TimeGenerated, Host = CsHost, Peer = CIp, ClientIP = CIp, Method = CsMethod, Path = CsUriStem,
+              Status = toint(ScStatus), UserAgent),
+      (AGWAccessLogs
+          | project TimeGenerated, Host, Peer = ClientIp, ClientIP = ClientIp, Method = HttpMethod,
+              Path = tostring(split(RequestUri, "?")[0]), Status = toint(HttpStatus), UserAgent),
+      (Syslog
+          | where Computer startswith ""
+          | where ProcessName in ("nginx_access", "apache_access", "httpd_access")
+          // combined log format: ip - user [time] "METHOD /path HTTP/x" status bytes "referer" "ua"
+          // optionally followed by "x-forwarded-for" (nginx "main" format)
+          | parse SyslogMessage with Peer " " * " " * " [" * "] \"" Method " " RawPath " " * "\" " StatusText " " * " \"" * "\" \"" UserAgent "\"" Tail
+          | extend Xff = split(extract(@'^\s*"([^"]*)"', 1, Tail), ",")
+          | extend XLast = trim(" ", tostring(Xff[-1])), XPrev = trim(" ", tostring(Xff[-2]))
+          | extend Fwd = iff(ipv6_is_in_any_range(XLast, TrustedProxies), XPrev, XLast)
+          | extend ClientIP = iff(ipv6_is_in_any_range(Peer, TrustedProxies) and isnotempty(parse_ipv6(Fwd)), Fwd, Peer)
+          | project TimeGenerated, Host = Computer, Peer, ClientIP, Method, Path = tostring(split(RawPath, "?")[0]),
+              Status = toint(StatusText), UserAgent);
+  let Base = WebLogs
+      | where isnotempty(ClientIP) and ClientIP !in (ApprovedScanners)
+      | extend Unresolved = ClientIP == Peer and ipv6_is_in_any_range(Peer, CdnRanges)
+      // Unresolved browser traffic is many visitors behind one user agent string, not one actor.
+      | where not(Unresolved) or UserAgent !startswith "Mozilla/" or UserAgent has_any ("HeadlessChrome", "Playwright", "PhantomJS")
+      | extend Actor = iff(Unresolved, strcat("CDN edge, client not logged (", UserAgent, ")"), ClientIP),
+          Via = case(ClientIP != Peer, "forwarded by a trusted proxy", Unresolved, "CDN edge", "direct")
+      | extend NumStem = extract(@"^(.*/)(\d{1,6})/?$", 1, Path), Num = toint(extract(@"/(\d{1,6})/?$", 1, Path));
+  let Sequential = Base
+      | where isnotempty(NumStem)
+      | summarize Nums = dcount(Num), MinN = min(Num), MaxN = max(Num) by Actor, NumStem
+      | where Nums >= 8 and MaxN - MinN <= Nums * 2
+      | summarize SeqSeries = count(), SeqExample = take_any(NumStem) by Actor;
+  Base
+  | extend Family = case(
+        UserAgent has "HeadlessChrome", "headless-chrome",
+        UserAgent matches regex @"(?i)^curl/", "curl",
+        UserAgent matches regex @"(?i)python-requests|python-urllib|python-httpx|aiohttp", "python",
+        UserAgent has "Go-http-client", "go",
+        UserAgent has "Fuzz Faster U Fool", "ffuf",
+        UserAgent matches regex @"(?i)gobuster|feroxbuster|dirbuster|wfuzz|dirsearch", "dirbuster",
+        UserAgent matches regex @"(?i)sqlmap", "sqlmap",
+        UserAgent matches regex @"(?i)nuclei|projectdiscovery", "nuclei",
+        UserAgent matches regex @"(?i)^wget/", "wget",
+        UserAgent matches regex @"(?i)playwright", "playwright",
+        UserAgent matches regex @"(?i)zap/|owasp", "zap",
+        UserAgent matches regex @"(?i)\bartex|\bnorma/|spa-api-recon", "artex",
+        // a bare "recon/<n>" agent is an agent's own endpoint-guessing script (seen live from ARTEX)
+        UserAgent matches regex @"(?i)^recon/\d", "recon-script",
+        "")
+  | extend IsAuthPost = Method == "POST" and Path matches regex @"(?i)(login|logon|signin|sign-in|/auth|token|session)"
+  | summarize
+      Requests = count(),
+      DistinctPaths = dcount(Path),
+      NotFound = countif(Status == 404),
+      Families = make_set_if(Family, isnotempty(Family)),
+      AuthPosts = countif(IsAuthPost),
+      AuthFails = countif(IsAuthPost and (Status in (401, 403) or Status >= 500)),
+      Hosts = make_set(Host, 10),
+      SampleUserAgents = make_set(UserAgent, 10),
+      SamplePaths = make_set(Path, 20),
+      StartTime = min(TimeGenerated), EndTime = max(TimeGenerated),
+      ClientIP = take_anyif(ClientIP, not(Unresolved)), Via = take_any(Via),
+      ProxyAddresses = make_set_if(Peer, Peer != ClientIP, 10), ProxyAddressCount = dcountif(Peer, Peer != ClientIP)
+      by Actor
+  | join kind=leftouter Sequential on Actor
+  | extend ToolFamilies = array_length(Families)
+  | extend
+      SigMultiTool  = ToolFamilies >= 2,
+      SigToolUA     = Families has_any ("ffuf", "dirbuster", "sqlmap", "nuclei", "zap", "artex", "headless-chrome", "playwright"),
+      SigDiscovery  = DistinctPaths >= 60 and NotFound * 1.0 / Requests >= 0.4,
+      SigAuthBrute  = AuthPosts >= 15 and AuthFails * 1.0 / AuthPosts >= 0.5,
+      SigSequential = coalesce(SeqSeries, 0) > 0
+  | extend Score = toint(SigMultiTool) + toint(SigToolUA) + toint(SigDiscovery) + toint(SigAuthBrute) + toint(SigSequential)
+  // Three signals, or two when one is failed web logins: a curl-only agent brute-forcing a login
+  // while it walks numbered paths scores 2, and it is the login failures that set it apart from
+  // an operator testing their own site.
+  | where Score >= 3 or (Score >= 2 and SigAuthBrute)
+  // Alert while the source is still active; a finished attack is not re-raised every run.
+  | where EndTime > ago(30m)
+  | extend Signals = strcat_delim(",",
+      iif(SigMultiTool, "multi-tool", ""), iif(SigToolUA, "attack-tool-ua", ""),
+      iif(SigDiscovery, "content-discovery", ""), iif(SigAuthBrute, "login-brute-force", ""),
+      iif(SigSequential, strcat("sequential-enum:", SeqExample), ""))
+  | extend TargetHost = tostring(Hosts[0])
+  | extend FamilyList = strcat_array(Families, ", "), UserAgentList = strcat_array(SampleUserAgents, " | "),
+      PathList = strcat_array(SamplePaths, ", "), HostList = strcat_array(Hosts, ", "),
+      Source = Actor, ProxyList = strcat_array(ProxyAddresses, ", ")
+  | project StartTime, EndTime, Source, ClientIP, Via, ProxyAddressCount, ProxyList, TargetHost, Score, Signals, Requests,
+            DistinctPaths, AuthPosts, AuthFails, FamilyList, UserAgentList, PathList, HostList
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: ClientIP
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: TargetHost
+eventGroupingSettings:
+  aggregationKind: AlertPerResult
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: true
+    reopenClosedIncident: false
+    lookbackDuration: P1D
+    matchingMethod: Selected
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails:
+    - Source
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

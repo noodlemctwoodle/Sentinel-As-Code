@@ -1,0 +1,62 @@
+id: bc4306ef-5d31-579b-bb3b-deb2b32f337c
+name: '[ARTEX] AzureHound / Graph enumeration sweep'
+description: |
+  One caller pulling a large, broad set of Microsoft Graph objects in a short window — the shape of
+  an AzureHound / BloodHound cloud collection or a GraphRunner sweep. Catches both the lazy case
+  (offensive tool User-Agent) and the evasive case (volume: one identity reading many distinct Graph
+  resources per hour). Tune the distinct-resource threshold to tenant size. Generic / cloud-wide.
+  Alert-only.
+  Source: ThreatDefence agentic-attack-detections (MIT) — https://github.com/ThreatDefence/agentic-attack-detections; Microsoft Security Experts "Hunting with Microsoft Graph Activity Logs".
+severity: Medium
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Discovery
+relevantTechniques:
+- T1069
+- T1087
+- T1526
+query: |
+  MicrosoftGraphActivityLogs
+  | where RequestMethod == "GET"
+  | extend Ua = tolower(tostring(column_ifexists("UserAgent", "")))
+  | extend Caller = tostring(coalesce(column_ifexists("UserId", ""), column_ifexists("ServicePrincipalId", "")))
+  | extend Src = tostring(column_ifexists("IPAddress", ""))
+  | extend ResourceType = tolower(extract(@"/(?:v1\.0|beta)/([A-Za-z0-9]+)", 1, tostring(RequestUri)))
+  | summarize Requests = count(), DistinctResources = dcount(tostring(RequestUri)),
+              DistinctTypes = dcount(ResourceType), ResourceTypes = make_set(ResourceType, 40),
+              UAs = make_set(Ua, 8), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by Caller, Src, TimeBin = bin(TimeGenerated, 1h)
+  | extend KnownTool = UAs has_any ("azurehound", "roadtools", "roadrecon", "bloodhound", "graphrunner")
+  // BloodHound/AzureHound pulls a BROAD set of object TYPES in a burst; narrow high-volume callers
+  // are monitoring automation. Allowlist known CSPM / security service principals by Caller.
+  | where (DistinctResources >= 300 and DistinctTypes >= 10) or KnownTool
+  | project TimeBin, Caller, Src, Requests, DistinctResources, DistinctTypes, ResourceTypes, UAs, KnownTool, FirstSeen, LastSeen
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: Src
+- entityType: Account
+  fieldMappings:
+  - identifier: AadUserId
+    columnName: Caller
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

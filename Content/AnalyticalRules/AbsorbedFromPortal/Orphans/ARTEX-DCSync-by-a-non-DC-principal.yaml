@@ -1,0 +1,66 @@
+id: b2f3345f-8e2c-52d9-82d7-62ec79d2e051
+name: '[ARTEX] DCSync by a non-DC principal'
+description: |
+  A directory-replication request (DS-Replication-Get-Changes / -All) made by an account that is not
+  a domain controller — i.e. DCSync, used to pull password hashes (incl. krbtgt). 4662 with the
+  replication control-access-right GUIDs from a non-machine account. Requires "Audit Directory
+  Service Access (Success)" + a SACL on the domain naming context. Pairs with the MDI "Suspected
+  DCSync" alert. Generic — allowlist your real DC computer accounts if any slip through. Alert-only.
+severity: High
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- CredentialAccess
+relevantTechniques:
+- T1003
+query: |
+  let replGuids = dynamic([
+      "1131f6aa-9c07-11d1-f79f-00c04fc2dcd2",   // DS-Replication-Get-Changes
+      "1131f6ad-9c07-11d1-f79f-00c04fc2dcd2",   // DS-Replication-Get-Changes-All
+      "89e95b76-444d-4c62-991a-0facbeda640c"]); // DS-Replication-Get-Changes-In-Filtered-Set
+  SecurityEvent
+  | where EventID == 4662
+  | extend _ed = tostring(column_ifexists("EventData", ""))
+  | extend Props = tostring(column_ifexists("Properties", ""))
+  | extend Props = iif(isempty(Props), _ed, Props)
+  | where Props has_any (replGuids)
+  | extend Account = tostring(column_ifexists("SubjectUserName", ""))
+  | extend Account = iif(isempty(Account), extract(@'SubjectUserName">([^<]+)', 1, _ed), Account)
+  | extend Client  = tostring(column_ifexists("IpAddress", ""))
+  // Legitimate replication is performed by DC machine accounts; a non-$ principal doing it is DCSync.
+  | where isnotempty(Account) and Account !endswith "$"
+  | summarize Count = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated),
+              Computer = any(Computer) by Account, Client
+  | project Account, Client, Computer, Count, FirstSeen, LastSeen
+entityMappings:
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: Account
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: Client
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

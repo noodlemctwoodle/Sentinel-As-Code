@@ -1,0 +1,75 @@
+id: 92047673-6580-5354-ae0c-1e2e22c7531d
+name: '[ARTEX] New service, scheduled task or privileged account'
+description: |
+  Host/domain persistence and privilege events: a new service (7045/4697), a new scheduled task
+  (4698), a new local account (4720), or a member added to a privileged group (4728/4732 for
+  Administrators / Domain Admins / Enterprise Admins / Schema Admins). ARTEX uses these to persist
+  and escalate after a foothold. Generic — baseline your legitimate deploy/service accounts.
+  Alert-only.
+severity: Medium
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Persistence
+- PrivilegeEscalation
+relevantTechniques:
+- T1053
+- T1098
+- T1136
+- T1543
+query: |
+  SecurityEvent
+  | where EventID in (7045, 4697, 4698, 4720, 4728, 4732)
+  // The AMA connector leaves ServiceName empty for 7045, so read service name and image from EventData.
+  | extend SvcName  = coalesce(tostring(column_ifexists("ServiceName", "")), extract(@'Name="ServiceName">([^<]*)<', 1, tostring(EventData)))
+  | extend SvcImage = coalesce(tostring(column_ifexists("ServiceFileName", "")), extract(@'Name="(?:ImagePath|ServiceFileName)">([^<]*)<', 1, tostring(EventData)))
+  | extend SvcAcct  = extract(@'Name="(?:AccountName|ServiceAccount)">([^<]*)<', 1, tostring(EventData))
+  | extend TaskName = tostring(column_ifexists("TaskName", ""))
+  | extend Target   = tostring(column_ifexists("TargetUserName", ""))
+  | extend MemberName = tostring(column_ifexists("MemberName", ""))
+  | extend grpSid   = tostring(column_ifexists("TargetSid", ""))
+  | extend Account  = tostring(column_ifexists("SubjectUserName", ""))
+  // For group-add events, keep only privileged groups (Administrators 544, Domain/Enterprise/Schema Admins -512/-519/-518).
+  | where EventID !in (4728, 4732)
+       or grpSid == "S-1-5-32-544" or grpSid endswith "-512" or grpSid endswith "-519" or grpSid endswith "-518"
+  // Microsoft's own agents installing or updating their services and drivers (Defender platform,
+  // Defender kernel drivers, Azure VM extensions, Update Health Tools). Exact install paths only.
+  | where not(EventID in (7045, 4697) and SvcImage matches regex
+        @"(?i)^""?(c:\\programdata\\microsoft\\(windows|microsoft) defender\\|(\\systemroot\\|c:\\windows\\)?system32\\drivers\\wd\\|c:\\packages\\plugins\\microsoft\.[a-z.]+\\[\d.]+\\|c:\\program files\\microsoft update health tools\\)")
+  // Accounts Windows creates itself when a domain controller is promoted.
+  | where not(EventID == 4720 and Target in~ ("krbtgt", "WDAGUtilityAccount") and Account =~ "ANONYMOUS LOGON")
+  | extend Detail = case(
+        EventID in (7045, 4697), strcat("New service: ", SvcName, " (", SvcImage, iff(isnotempty(SvcAcct), strcat(", runs as ", SvcAcct), ""), ")"),
+        EventID == 4698, strcat("New scheduled task: ", TaskName),
+        EventID == 4720, strcat("New account: ", Target),
+        EventID in (4728, 4732), strcat("Added ", MemberName, " to privileged group (", grpSid, ")"),
+        "persistence event")
+  | project TimeGenerated, Computer, Account, EventID, Detail
+entityMappings:
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+- entityType: Account
+  fieldMappings:
+  - identifier: Name
+    columnName: Account
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan

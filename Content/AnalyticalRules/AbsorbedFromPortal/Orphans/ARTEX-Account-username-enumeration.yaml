@@ -1,0 +1,64 @@
+id: 215afbf2-2d1e-54b8-9da2-612bd66c92af
+name: '[ARTEX] Account / username enumeration'
+description: |
+  A burst of "user does not exist" logon failures across MANY distinct candidate names from one
+  source — username/account enumeration before a spray. ARTEX probes lots of usernames to learn
+  which are valid. Keys on the user-not-found reason: 4625 SubStatus 0xC0000064, 4771 failure 0x6
+  (principal unknown), 4776 status 0xC0000064. Threshold is on DISTINCT missing names (a valid user
+  can rarely emit 0xC0000064). Generic / host-agnostic. Alert-only.
+severity: Medium
+queryFrequency: PT1H
+queryPeriod: PT1H
+triggerOperator: gt
+triggerThreshold: 0
+enabled: true
+tactics:
+- Discovery
+- Reconnaissance
+relevantTechniques:
+- T1087
+- T1589
+query: |
+  SecurityEvent
+  | where EventID in (4625, 4771, 4776)
+  | extend SubStatus = tolower(tostring(column_ifexists("SubStatus", "")))
+  | extend Status    = tolower(tostring(column_ifexists("Status", "")))
+  | extend Wks       = tostring(column_ifexists("Workstation", ""))
+  | extend Ip        = tostring(column_ifexists("IpAddress", ""))
+  | extend WksName   = tostring(column_ifexists("WorkstationName", ""))
+  | where (EventID == 4625 and SubStatus == "0xc0000064")
+       or (EventID == 4771 and Status == "0x6")
+       or (EventID == 4776 and Status == "0xc0000064")
+  | where TargetUserName !endswith "$" and isnotempty(TargetUserName)
+  | extend Src = coalesce(iff(Ip in ("", "-", "::1", "127.0.0.1"), "", Ip), WksName, Wks)
+  | where isnotempty(Src)
+  | summarize DistinctMissing = dcount(TargetUserName), Names = make_set(TargetUserName, 50),
+              Computer = any(Computer), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated)
+      by Src, TimeBin = bin(TimeGenerated, 15m)
+  | where DistinctMissing >= 10
+  | project TimeBin, Src, Computer, DistinctMissing, Names, FirstSeen, LastSeen
+entityMappings:
+- entityType: IP
+  fieldMappings:
+  - identifier: Address
+    columnName: Src
+- entityType: Host
+  fieldMappings:
+  - identifier: HostName
+    columnName: Computer
+incidentConfiguration:
+  createIncident: true
+  groupingConfiguration:
+    enabled: false
+    reopenClosedIncident: false
+    lookbackDuration: PT5H
+    matchingMethod: AllEntities
+    groupByEntities: []
+    groupByAlertDetails: []
+    groupByCustomDetails: []
+version: 1.0.0
+kind: Scheduled
+tags:
+- Sentinel-As-Code
+- Custom
+- AbsorbedFromPortal-Orphan
